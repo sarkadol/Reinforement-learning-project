@@ -7,6 +7,7 @@ DQN refers to a Deep Q-Network, a neural network combined with Q-learning, meani
 Let us have a tuple of four elements
 - state, action in time *t*, reward for the action performed
 - the next state (state in time *t + 1*)
+
 We call this tuple an **experience**. In a DQN, all experiences encountered in a particular trajectory are stored in a structure called the **replay buffer**. After a certain number of steps in the environment, a minibatch is chosen from the replay buffer (size of minibatch is given as a parameter at the beginning of the training and is constant) and a minibatch update is performed. Similarly to minibatch update in GD, the gradients are averaged (summed and the divided by the size of the minibatch).
 
 (Note: Replay buffer is of fixed (but large) size and if filled, the oldest entries should be replaced by new ones.)
