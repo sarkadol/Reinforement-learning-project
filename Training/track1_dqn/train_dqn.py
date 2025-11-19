@@ -56,11 +56,12 @@ class ReplayBuffer:
         self.dones[i] = done
 
         # rewrite if at capacity and start from 0 again
-        if self.position == self.capacity-1:
-            self.position = 0
+        # if position = capacity-1 -> next position = 0
+        self.position = (self.position + 1) % self.capacity
+
+        if self.position == 0:
             self.full_capacity_reached = True
 
-        self.position += 1
 
     def sample(self, batch_size: int):
         """
