@@ -7,14 +7,34 @@ import torch.nn.functional as F
 
 
 class DQNNet(nn.Module):
-    def __init__(self, obs_dim: int, n_actions: int):
+    """
+    Neural network that approximates Q(s,a) - Q value for each state-action pair.
+    - input: observed state
+    - outputs: Q-values for each action.
+    """
+    def __init__(self, observed_states_dimensions: int, n_actions: int):
         super().__init__()
-        # TODO: define your layers here
-        pass
+        self.input_layer = nn.Linear(observed_states_dimensions, 128)
+        self.hidden_layer1 = nn.ReLU()
+        self.hidden_layer2 = nn.Linear(128, 128)
+        self.hidden_layer3 = nn.ReLU()
+        self.output_layer = nn.Linear(128, n_actions)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # TODO: implement forward pass
-        pass
+        """
+        Forward pass through the network.
+        Returns Q-values for each action given the observed state x.
+        """
+
+        if x.dim() == 1:
+            x = x.unsqueeze(0)
+
+        x = self.input_layer(x)  # (batch_size, obs_dim) -> (batch_size, 128)
+        x = self.hidden_layer1(x)  # ReLU
+        x = self.hidden_layer2(x)  # (batch_size, 128)
+        x = self.hidden_layer3(x)  # ReLU
+        x = self.output_layer(x)  # (batch_size, n_actions)
+        return x
 
 
 class ReplayBuffer:
