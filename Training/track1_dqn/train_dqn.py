@@ -6,6 +6,18 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+# Hyperparameters, constants
+POLYAK_AVG = 0.005
+BUFFER_TRESHOLD = 1024
+BUFFER_SIZE = 2048
+MINIBATCH_SIZE = 32
+GAMMA = 0.99      # Gamma parameter for target update
+LR = 1e-3         # Learning rate for the ADAM optimizer
+EPSILON = 0.9     # Parameter for epsilon-greedy exploration
+EPS_MIN = 0.01    # Minimal value for epsilon - optional
+EPS_DECAY = 0.99  # Decay rate for exponential decay
+
+
 class DQNNet(nn.Module):
     """
     Neural network that approximates Q(s,a) - Q value for each state-action pair.
@@ -178,14 +190,48 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
                   gamma: float, device: torch.device):
     """
     One Double-DQN gradient step.
-
-    TODO:
-      - sample batch from replay
-      - compute Q(s,a) from online net
-      - compute Double DQN target with q_online & q_target
-      - compute loss and optimizer.step()
     """
-    pass
+    states, actions, rewards, next_states, done = replay.sample(batch_size)
+    
+    # Main network q-values - Q(s, a, \theta)
+    q_values = q_online(states)
+    # actions are currently [a1, a2, a3, ..., an]
+    # actions.unsqueeze(1)  ->  [[a1], [a2], [a3], ..., [an]]
+    # .gather computes the value for each state-action pair from the minibatch
+    # now the form is [[q1], [q2], ..., [qn]]
+    # .squeeze(1)  ->  [q1, q2, ..., qn]
+    q_values = q_values.gather(1, actions.unsqueeze(1)).squeeze(1)
+    
+    # Compute the update target
+    # target = r + \gamma * max {b \in A(state)} Q(next_state, argmax Q(s, a, \theta), \theta^)
+    # argmax Q (s, a, \theta) = a' -  best action from main network
+    # max {b \in A(state)} Q(next_state, a', \theta^) = q -  fed into the target network and q-value of best action (a') is selected
+    # = r + \gamma * q
+    # if the next state is terminal, the target is set to reward only
+    #
+    # (Uses torch.no_grad() to reduce memory consumption)
+    with torch.no_grad():
+        # Choose best action for each next_state
+        q_values_next = q_online(next_states)
+        next_actions_best = q_values_next.argmax(dim=1) 
+        
+        # Q values of target network
+        q_values_next_target = q_target(next_states)
+        q_values_next_target = q_values_next_target.gather(1, next_actions_best.unsqueeze(1)).squeeze(1)
+
+        # Computation of the update target
+        # (1 - done) - if the next state is terminal the target is only the reward 
+        target = rewards + gamma * q_values_next_target * (1 - done)
+        
+    # Computes the mean square error (MSE) : (target - q_values)^2
+    loss_fun = torch.nn.functional.mse_loss(q_values, target)
+    
+    # Reset
+    optimizer.zero_grad()
+    # Compute gradients - get the GRAD L(\theta, e)
+    loss_fun.backward()
+    # One step of gradient descent - average of gradients of samples from the minibatch
+    optimizer.step()
 
 
 def train(num_episodes: int = 500, device: str = "cpu"):
@@ -199,12 +245,11 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     q_target = DQNNet(obs_dim, n_actions).to(device)
     q_target.load_state_dict(q_online.state_dict())
 
-    optimizer = torch.optim.Adam(q_online.parameters(), lr=1e-3)
+    optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
     # this stores the transitions so we can sample from them during learning
     replay = ReplayBuffer(capacity=100_000, observed_state_dimensions=obs_dim)
 
-    epsilon = 1.0
     global_step = 0
 
     for episode in range(num_episodes):
@@ -218,7 +263,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             obs_tensor = obs.to(device).float()
 
             # choose action
-            action = epsilon_greedy_action(q_online, obs_tensor, epsilon, n_actions)
+            action = epsilon_greedy_action(q_online, obs_tensor, EPSILON, n_actions)
 
             # take one step in environment (do the chosen action)
             next_obs, reward, terminated, truncated, info = env.step(int(action))
@@ -236,10 +281,20 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             obs = next_obs
 
             # Only start learning when we have enough data
-            if len(replay) >= 1000:
+            if len(replay) >= BUFFER_TRESHOLD:
                 optimize_step(q_online, q_target, replay, optimizer,
-                              batch_size=64, gamma=0.99, device=device)
-                # TODO: decay epsilon, update target network, logging, etc.
+                              batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
+                # TODO: logging 
+                
+            # Polyak averaging
+            target_state_dict = q_target.state_dict()
+            online_state_dict = q_online.state_dict()
+            for key in online_state_dict:
+                target_state_dict[key] = online_state_dict[key] * POLYAK_AVG + target_state_dict[key] * (1-POLYAK_AVG)
+            q_target.load_state_dict(target_state_dict)
+            
+            # Epsilon decay (exponential)
+            EPSILON *= EPS_DECAY
 
         # Example: print last episode returns tracked by the wrapper
         print(f"Episode {episode}, last returns: {env.stats['episode']['r']}")
