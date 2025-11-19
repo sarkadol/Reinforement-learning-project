@@ -111,16 +111,47 @@ def make_env(seed: int | None = None):
     return env
 
 
-def epsilon_greedy_action(q_net: DQNNet, obs: torch.Tensor,
+def epsilon_greedy_action(q_net: DQNNet, observed_state: torch.Tensor,
                           epsilon: float, n_actions: int) -> int:
     """
     Return an action index (int) using epsilon-greedy rule.
 
-    TODO: If random < epsilon -> random action
-          else -> greedy action from q_net
-    """
-    pass
+    Possible actions for Lunar Lander:
+    0: do nothing
+    1: fire left orientation engine
+    2: fire main engine
+    3: fire right orientation engine
 
+    Epsilon-greedy policy
+    ----------------------
+    The reason of epsilon-greedy is to balance exploration and exploitation
+
+    Choose the action (t):
+    - max Q_a with probability 1 - epsilon
+    - random action with probability epsilon
+
+    This is done by sampling u ~ U(0,1) from uniform distribution
+
+    """
+
+    # sample u ~ U(0,1)
+    u = np.random.rand()
+
+    if u < epsilon:        # return random action
+        chosen_action = np.random.randint(low=0, high=n_actions) # random action in {0,1,2,3}
+        return chosen_action
+
+    else:                  # return greedy action from q_net
+        with torch.no_grad():
+            # ensure obs has a batch dimension: shape (1, obs_dim)
+            if observed_state.dim() == 1:
+                obs_batch = observed_state.unsqueeze(0)
+            else:
+                obs_batch = observed_state
+
+            q_values = q_net(obs_batch)
+            chosen_action = q_values.argmax(dim=1).item()
+        return chosen_action
 
 def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
                   optimizer: torch.optim.Optimizer, batch_size: int,
@@ -140,7 +171,7 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
 def train(num_episodes: int = 500, device: str = "cpu"):
     env = make_env()
     obs_dim = env.observation_space.shape[0]
-    n_actions = env.action_space.n
+    n_actions = env.action_space.n # 4 discrete actions
 
     device = torch.device(device)
 
@@ -149,6 +180,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     q_target.load_state_dict(q_online.state_dict())
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=1e-3)
+
+    # this stores the transitions so we can sample from them during learning
     replay = ReplayBuffer(capacity=100_000, observed_state_dimensions=obs_dim)
 
     epsilon = 1.0
@@ -164,8 +197,10 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             # obs is already a torch tensor, thanks to ArrayConversion
             obs_tensor = obs.to(device).float()
 
+            # choose action
             action = epsilon_greedy_action(q_online, obs_tensor, epsilon, n_actions)
 
+            # take one step in environment (do the chosen action)
             next_obs, reward, terminated, truncated, info = env.step(int(action))
             done = terminated or truncated
 
