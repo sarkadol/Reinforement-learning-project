@@ -1,9 +1,3 @@
-import gymnasium as gym
-from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics, ArrayConversion
-import numpy as np
-import torch
-import torch.nn as nn
-
 """
 Training script for a DQN agent on LunarLander-v3 environment.
 Change the hyperparameters below.
@@ -12,6 +6,14 @@ Run with activated venv:
 python3 train_dqn.py
 
 """
+import gymnasium as gym
+from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics, ArrayConversion
+import numpy as np
+import torch
+import torch.nn as nn
+import logging
+import os
+from datetime import datetime
 
 
 # Hyperparameters, constants
@@ -28,6 +30,23 @@ EPS_DECAY = 0.99        # Decay rate for exponential decay
 
 EPISODES = 2
 # --------------------------------------------------------------------------
+
+log_dir = "logs"
+os.makedirs(log_dir, exist_ok=True)
+ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+log_file = os.path.join(log_dir, f"dqn_{ts}.log")
+
+logger = logging.getLogger("dqn")
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    fh = logging.FileHandler(log_file)
+    sh = logging.StreamHandler()
+    fmt = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+    fh.setFormatter(fmt)
+    sh.setFormatter(fmt)
+    logger.addHandler(fh)
+    logger.addHandler(sh)
+
 
 class DQNNet(nn.Module):
     """
@@ -244,6 +263,8 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
     # One step of gradient descent - average of gradients of samples from the minibatch
     optimizer.step()
 
+    return loss_fun.item()
+
 
 def train(num_episodes: int = 500, device: str = "cpu"):
     """
@@ -267,6 +288,18 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
+
+    logger.info("Starting training...")
+    logger.info("\n---------------Parameters---------------")
+    logger.info(f"Learning rate: {LR}")
+    logger.info(f"Gamma: {GAMMA}")
+    logger.info(f"Epsilon start: {EPSILON}, min: {EPS_MIN}, decay: {EPS_DECAY}")
+    logger.info(f"Polyak averaging factor: {POLYAK_AVG}")
+    logger.info(f"Replay buffer size: {BUFFER_CAPACITY}, learning starts at: {BUFFER_TRESHOLD}")
+    logger.info(f"Minibatch size: {MINIBATCH_SIZE}")
+    logger.info(f"Device: {device}")
+    logger.info("---------------------------------------\n")
+
 
     for episode in range(num_episodes):
         obs, info = env.reset()
@@ -299,11 +332,10 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
             # Only start learning when we have enough data
             if len(replay) >= BUFFER_TRESHOLD:
-                optimize_step(q_online, q_target, replay, optimizer,
+                loss = optimize_step(q_online, q_target, replay, optimizer,
                               batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
-                print(f"Episode {episode}, step {global_step}: performed optimization step.")
-                # TODO: logging 
-                
+                logger.info(f"Episode {episode+1}, step {global_step}: optimization done, loss={loss:.4f}")
+
             # Polyak averaging
             target_state_dict = q_target.state_dict()
             online_state_dict = q_online.state_dict()
@@ -315,12 +347,19 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             epsilon = max(EPS_MIN, epsilon*EPS_DECAY)
 
         # Example: print last episode returns tracked by the wrapper
-        print(f"Episode {episode}")
+        ep_info = info.get("episode")
+        if ep_info is not None:
+            logger.info(f"Episode {episode+1}/{num_episodes} finished, return= {ep_info['r']:.2f}")
+            logger.debug(f"full info: {info}")
+        else:
+            logger.info(f"Episode {episode+1}/{num_episodes} finished.")
 
     env.close()
 
     # Save final trained weights for interface.py
     torch.save(q_online.state_dict(), "agent/weights.pth")
+    logger.info("Training finished.")
+    logger.info("Model saved to agent/weights.pth")
 
 if __name__ == "__main__":
     train(num_episodes=EPISODES)
