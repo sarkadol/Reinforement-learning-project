@@ -29,7 +29,7 @@ EPSILON = 0.9           # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.01          # Minimal value for epsilon
 EPS_DECAY = 0.99        # Decay rate for exponential decay
 
-EPISODES = 2
+EPISODES = 30
 # --------------------------------------------------------------------------
 
 log_dir = "logs"
@@ -116,7 +116,9 @@ class DQNNet(nn.Module):
         Returns Q-values for each action given the observed state x.
         """
 
-        if x.dim() == 1:
+        if isinstance(x, np.ndarray):
+            x = torch.from_numpy(x).to(next(self.parameters()).device).float()
+        elif x.dim() == 1:
             x = x.unsqueeze(0)
 
         x = self.input_layer(x)  # (batch_size, obs_dim) -> (batch_size, 128)
@@ -270,16 +272,23 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
     One Double-DQN gradient step.
     """
     states, actions, rewards, next_states, done = replay.sample(batch_size)
-    
+
+    # 2) Convert to torch tensors on the right device
+    states_t = torch.as_tensor(states, device=device, dtype=torch.float32)  # (B, obs_dim)
+    actions_t = torch.as_tensor(actions, device=device, dtype=torch.int64)  # (B,)
+    rewards_t = torch.as_tensor(rewards, device=device, dtype=torch.float32)  # (B,)
+    next_states_t = torch.as_tensor(next_states, device=device, dtype=torch.float32)  # (B, obs_dim)
+    done_t = torch.as_tensor(done, device=device, dtype=torch.float32)  # (B,)
+
     # Main network q-values - Q(s, a, \theta)
-    q_values = q_online(states)
+    q_values = q_online(states_t)
     # actions are currently [a1, a2, a3, ..., an]
     # actions.unsqueeze(1)  ->  [[a1], [a2], [a3], ..., [an]]
     # .gather computes the value for each state-action pair from the minibatch
     # now the form is [[q1], [q2], ..., [qn]]
     # .squeeze(1)  ->  [q1, q2, ..., qn]
-    q_values = q_values.gather(1, actions.unsqueeze(1)).squeeze(1)
-    
+    q_values = q_values.gather(1, actions_t.unsqueeze(1)).squeeze(1)
+
     # Compute the update target
     # target = r + \gamma * max {b \in A(state)} Q(next_state, argmax Q(s, a, \theta), \theta^)
     # argmax Q (s, a, \theta) = a' -  best action from main network
@@ -290,20 +299,20 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
     # (Uses torch.no_grad() to reduce memory consumption)
     with torch.no_grad():
         # Choose best action for each next_state
-        q_values_next = q_online(next_states)
-        next_actions_best = q_values_next.argmax(dim=1) 
-        
+        q_values_next = q_online(next_states_t)
+        next_actions_best = q_values_next.argmax(dim=1)
+
         # Q values of target network
-        q_values_next_target = q_target(next_states)
+        q_values_next_target = q_target(next_states_t)
         q_values_next_target = q_values_next_target.gather(1, next_actions_best.unsqueeze(1)).squeeze(1)
 
         # Computation of the update target
-        # (1 - done) - if the next state is terminal the target is only the reward 
-        target = rewards + gamma * q_values_next_target * (1 - done)
-        
+        # (1 - done) - if the next state is terminal the target is only the reward
+        target = rewards_t + gamma * q_values_next_target * (1 - done_t)
+
     # Computes the mean square error (MSE) : (target - q_values)^2
     loss_fun = torch.nn.functional.mse_loss(q_values, target)
-    
+
     # Reset
     optimizer.zero_grad()
     # Compute gradients - get the GRAD L(\theta, e)
