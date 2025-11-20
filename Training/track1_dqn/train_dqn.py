@@ -393,13 +393,12 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             obs = next_obs
 
             # Only start learning when we have enough data
-            training_losses = [] # for plotting later
             if len(replay) >= BUFFER_TRESHOLD:
                 loss = optimize_step(q_online, q_target, replay, optimizer,
                               batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
 
                 training_losses.append(loss)
-                logger.info(f"Episode {episode+1}, step {global_step}: optimization done, loss={loss:.4f}")
+                logger.debug(f"Episode {episode+1}, step {global_step}, loss={loss:.4f}")
 
                 # Polyak averaging
                 target_state_dict = q_target.state_dict()
