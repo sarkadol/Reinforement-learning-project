@@ -17,14 +17,14 @@ python3 train_dqn.py
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
-BUFFER_TRESHOLD = 1024
-BUFFER_SIZE = 2048
-MINIBATCH_SIZE = 32
-GAMMA = 0.99      # Gamma parameter for target update
-LR = 1e-3         # Learning rate for the ADAM optimizer
-EPSILON = 0.9     # Parameter for epsilon-greedy exploration
-EPS_MIN = 0.01    # Minimal value for epsilon
-EPS_DECAY = 0.99  # Decay rate for exponential decay
+BUFFER_TRESHOLD = 1024  # Only start learning when we have enough data
+BUFFER_CAPACITY = 2048  # When reach capacity, overwrite old data
+MINIBATCH_SIZE = 32     # Minibatch size for each gradient step
+GAMMA = 0.99            # Gamma parameter for target update
+LR = 1e-3               # Learning rate for the ADAM optimizer
+EPSILON = 0.9           # Parameter for epsilon-greedy exploration
+EPS_MIN = 0.01          # Minimal value for epsilon
+EPS_DECAY = 0.99        # Decay rate for exponential decay
 
 EPISODES = 2
 # --------------------------------------------------------------------------
@@ -262,7 +262,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
     # this stores the transitions so we can sample from them during learning
-    replay = ReplayBuffer(capacity=100_000, observed_state_dimensions=obs_dim)
+    replay = ReplayBuffer(capacity=BUFFER_CAPACITY, observed_state_dimensions=obs_dim)
+
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
