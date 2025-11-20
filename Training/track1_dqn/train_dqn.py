@@ -3,10 +3,19 @@ from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics, ArrayConversi
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
+
+"""
+Training script for a DQN agent on LunarLander-v3 environment.
+Change the hyperparameters below.
+
+Run with activated venv:
+python3 train_dqn.py
+
+"""
 
 
 # Hyperparameters, constants
+# --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
 BUFFER_TRESHOLD = 1024
 BUFFER_SIZE = 2048
@@ -14,9 +23,11 @@ MINIBATCH_SIZE = 32
 GAMMA = 0.99      # Gamma parameter for target update
 LR = 1e-3         # Learning rate for the ADAM optimizer
 EPSILON = 0.9     # Parameter for epsilon-greedy exploration
-EPS_MIN = 0.01    # Minimal value for epsilon - optional
+EPS_MIN = 0.01    # Minimal value for epsilon
 EPS_DECAY = 0.99  # Decay rate for exponential decay
 
+EPISODES = 2
+# --------------------------------------------------------------------------
 
 class DQNNet(nn.Module):
     """
@@ -235,6 +246,9 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
 
 
 def train(num_episodes: int = 500, device: str = "cpu"):
+    """
+    Train a DQN agent on LunarLander-v3 environment.
+    """
     env = make_env()
     obs_dim = env.observation_space.shape[0]
     n_actions = env.action_space.n # 4 discrete actions
@@ -251,6 +265,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     replay = ReplayBuffer(capacity=100_000, observed_state_dimensions=obs_dim)
 
     global_step = 0
+    epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
 
     for episode in range(num_episodes):
         obs, info = env.reset()
@@ -259,11 +274,12 @@ def train(num_episodes: int = 500, device: str = "cpu"):
         while not done:
             global_step += 1
 
+
             # obs is already a torch tensor, thanks to ArrayConversion
             obs_tensor = obs.to(device).float()
 
             # choose action
-            action = epsilon_greedy_action(q_online, obs_tensor, EPSILON, n_actions)
+            action = epsilon_greedy_action(q_online, obs_tensor, epsilon, n_actions)
 
             # take one step in environment (do the chosen action)
             next_obs, reward, terminated, truncated, info = env.step(int(action))
@@ -284,6 +300,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             if len(replay) >= BUFFER_TRESHOLD:
                 optimize_step(q_online, q_target, replay, optimizer,
                               batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
+                print(f"Episode {episode}, step {global_step}: performed optimization step.")
                 # TODO: logging 
                 
             # Polyak averaging
@@ -294,12 +311,16 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             q_target.load_state_dict(target_state_dict)
             
             # Epsilon decay (exponential)
-            EPSILON *= EPS_DECAY
+            epsilon = max(EPS_MIN, epsilon*EPS_DECAY)
 
         # Example: print last episode returns tracked by the wrapper
-        print(f"Episode {episode}, last returns: {env.stats['episode']['r']}")
+        print(f"Episode {episode}")
 
     env.close()
 
     # Save final trained weights for interface.py
     torch.save(q_online.state_dict(), "agent/weights.pth")
+
+if __name__ == "__main__":
+    train(num_episodes=EPISODES)
+
