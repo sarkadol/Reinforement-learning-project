@@ -401,12 +401,12 @@ def train(num_episodes: int = 500, device: str = "cpu"):
                 training_losses.append(loss)
                 logger.info(f"Episode {episode+1}, step {global_step}: optimization done, loss={loss:.4f}")
 
-            # Polyak averaging
-            target_state_dict = q_target.state_dict()
-            online_state_dict = q_online.state_dict()
-            for key in online_state_dict:
-                target_state_dict[key] = online_state_dict[key] * POLYAK_AVG + target_state_dict[key] * (1-POLYAK_AVG)
-            q_target.load_state_dict(target_state_dict)
+                # Polyak averaging
+                target_state_dict = q_target.state_dict()
+                online_state_dict = q_online.state_dict()
+                for key in online_state_dict:
+                    target_state_dict[key] = online_state_dict[key] * POLYAK_AVG + target_state_dict[key] * (1-POLYAK_AVG)
+                q_target.load_state_dict(target_state_dict)
             
             # Epsilon decay (exponential)
             epsilon = max(EPS_MIN, epsilon*EPS_DECAY)
