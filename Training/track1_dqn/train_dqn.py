@@ -15,6 +15,7 @@ import logging
 import os
 from datetime import datetime
 
+from matplotlib import pyplot as plt
 
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
@@ -47,6 +48,53 @@ if not logger.handlers:
     logger.addHandler(fh)
     logger.addHandler(sh)
 
+def plot_training(episode_returns, training_losses, eps_history=None, out_dir="plots"):
+    out_dir = os.path.join(out_dir, ts)
+    os.makedirs(out_dir, exist_ok=True)
+
+    # 1) Episode returns
+    plt.figure()
+    plt.plot(episode_returns, label="Episode return")
+    if len(episode_returns) >= 10:
+        window = 10
+        mov_avg = np.convolve(
+            episode_returns,
+            np.ones(window) / window,
+            mode="valid"
+        )
+        plt.plot(range(window - 1, len(episode_returns)), mov_avg,
+                 label=f"Moving average ({window})")
+    plt.xlabel("Episode")
+    plt.ylabel("Return")
+    plt.title("Episode returns")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, "returns.png"))
+    plt.close()
+
+    # 2) Losses
+    if len(training_losses) > 0:
+        plt.figure()
+        plt.plot(training_losses)
+        plt.xlabel("Optimization step")
+        plt.ylabel("Loss")
+        plt.title("TD loss")
+        plt.tight_layout()
+        plt.savefig(os.path.join(out_dir, "loss.png"))
+        plt.close()
+
+    # 3) Epsilon
+    if eps_history is not None and len(eps_history) > 0:
+        plt.figure()
+        plt.plot(eps_history)
+        plt.xlabel("Episode")
+        plt.ylabel("Epsilon")
+        plt.title("Exploration epsilon")
+        plt.tight_layout()
+        plt.savefig(os.path.join(out_dir, "epsilon.png"))
+        plt.close()
+
+# ---------------------------------------------------------------------------
 
 class DQNNet(nn.Module):
     """
@@ -288,6 +336,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
+    episode_returns = [] # for plotting later
+    training_losses = []  # for plotting later
 
     logger.info("Starting training...")
     logger.info("\n---------------Parameters---------------")
@@ -304,6 +354,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     for episode in range(num_episodes):
         obs, info = env.reset()
         done = False
+        episode_return = 0.0
 
         while not done:
             global_step += 1
@@ -319,6 +370,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             next_obs, reward, terminated, truncated, info = env.step(int(action))
             done = terminated or truncated
 
+            episode_return += float(reward)
+
             # Store transition into replay buffer
             replay.add(
                 obs.cpu().numpy(),
@@ -331,9 +384,12 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             obs = next_obs
 
             # Only start learning when we have enough data
+            training_losses = [] # for plotting later
             if len(replay) >= BUFFER_TRESHOLD:
                 loss = optimize_step(q_online, q_target, replay, optimizer,
                               batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
+
+                training_losses.append(loss)
                 logger.info(f"Episode {episode+1}, step {global_step}: optimization done, loss={loss:.4f}")
 
             # Polyak averaging
@@ -345,6 +401,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             
             # Epsilon decay (exponential)
             epsilon = max(EPS_MIN, epsilon*EPS_DECAY)
+
+        episode_returns.append(episode_return)
 
         # Example: print last episode returns tracked by the wrapper
         ep_info = info.get("episode")
@@ -361,6 +419,10 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     logger.info("Training finished.")
     logger.info("Model saved to agent/weights.pth")
 
+    return episode_returns, training_losses
+
+
 if __name__ == "__main__":
-    train(num_episodes=EPISODES)
+    returns, losses = train(num_episodes=EPISODES)
+    plot_training(returns, losses)
 
