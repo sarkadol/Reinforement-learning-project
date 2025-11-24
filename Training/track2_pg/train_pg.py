@@ -16,6 +16,8 @@ import logging
 import os
 from datetime import datetime
 from matplotlib import pyplot as plt
+from torch.distributions import Categorical
+
 
 # --------------------------------------------------------------------------
 # Hyperparameters
@@ -176,19 +178,28 @@ def make_env(seed: int | None = None):
 def select_action(policy_net: PolicyNet,
                   state: torch.Tensor) -> tuple[int, torch.Tensor]:
     """
-    TODO:
     Given the current state, use policy_net to sample an action.
 
-    Hints:
-    - Compute logits = policy_net(state)
-    - Create a Categorical distribution from logits
-    - Sample an action
-    - Get log_prob of that action
+    Input:
+    - current state observation
+    - policy network
 
-    Should return:
-        (action_index, log_prob_of_action)
+    Return:
+    - selected_action to make a step in the env
+    - logarithm of this action's probability for computing the loss
+
     """
-    pass
+    # Get logits for each action from the network
+    logits = policy_net(state)
+
+    # Create categorical distribution from logits and sample action
+    dist = Categorical(logits=logits)
+    action = dist.sample()
+
+    # Log prob of that action
+    log_prob = dist.log_prob(action)
+
+    return action.item(), log_prob
 
 
 def compute_returns(rewards: list[float],
@@ -201,7 +212,7 @@ def compute_returns(rewards: list[float],
     [r0, r1, ..., r_T-1] - immediate rewards after each action taken
     gamma
 
-    Output:
+    Return:
     [G0, G1, ..., G_{T-1}] - how good each taken action was (Did it lead to good or worse rewards afterwards?)
 
     - G_t = r_t + gamma * G_{t+1}
@@ -218,7 +229,6 @@ def compute_returns(rewards: list[float],
 
     returns.reverse()
     return torch.tensor(returns, dtype=torch.float32)
-
 
 
 def train(num_episodes: int = EPISODES,
