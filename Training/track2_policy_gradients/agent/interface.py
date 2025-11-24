@@ -15,45 +15,38 @@ from typing import Tuple
 
 
 # Specify your team name in a global variable like so:
-TEAM_NAME = "Your Team Name Here"
+TEAM_NAME = "Sarka_Diana"
 
 
 
-class NetExample(nn.Module):
+class PolicyNet(nn.Module):
     """
-        Same model as in train_example.py
+    Policy network: takes state as input, outputs action logits.
+    Use with torch.distributions.Categorical(logits=...).
     """
-    def __init__(self, input_size, output_size) -> None:
-        super(NetExample, self).__init__()
-        self.layer = nn.Linear(input_size, output_size)
+    def __init__(self, obs_dim: int, n_actions: int):
+        super().__init__()
+        self.input_layer = nn.Linear(obs_dim, 128)
+        self.hidden_layer1 = nn.ReLU()
+        self.hidden_layer2 = nn.Linear(128, 128)
+        self.hidden_layer3 = nn.ReLU()
+        self.output_layer = nn.Linear(128, n_actions)
 
-    def forward(self, x : torch.Tensor) -> torch.Tensor:
-        return self.layer(x)
-
-    @torch.no_grad()
-    def act(self, x : torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
-            Example of Q net
+        Forward pass: returns logits over actions.
         """
-        q_values = self.forward(x)
-        actions = torch.argmax(q_values, dim=-1)
+        if isinstance(x, np.ndarray):
+            x = torch.from_numpy(x).to(next(self.parameters()).device).float()
+        elif x.dim() == 1:
+            x = x.unsqueeze(0)
 
-        """
-            Example of PG policy net
-        """
-        logits = self.forward(x)
-        distributions = torch.distributions.Categorical(logits=logits)
-
-        # Sample from the distribution
-        actions = distributions.sample()
-
-        # You can also get logprobs for sampled actions like so:
-        log_probs = distributions.log_prob(actions)
-
-        return actions
-
-    def save(self, path : str) -> None:
-        torch.save(self.state_dict(), path)
+        x = self.input_layer(x)
+        x = self.hidden_layer1(x)
+        x = self.hidden_layer2(x)
+        x = self.hidden_layer3(x)
+        x = self.output_layer(x)  # logits
+        return x
 
 
 class Policy:
@@ -78,8 +71,8 @@ class Policy:
         """
         lunar_action_count = 4
         lunar_obs_dim = 8
-        self.model = NetExample(input_size=lunar_obs_dim,
-                                output_size=lunar_action_count)
+        self.model = PolicyNet(obs_dim=lunar_obs_dim,
+                                n_actions=lunar_action_count)
         self.model.load_state_dict(torch.load(model_path))
 
         # Set mode to eval (no gradient accumulation, etc.)
