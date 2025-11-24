@@ -194,15 +194,31 @@ def select_action(policy_net: PolicyNet,
 def compute_returns(rewards: list[float],
                     gamma: float = GAMMA) -> torch.Tensor:
     """
-    TODO:
     Compute discounted returns G_t from a list of rewards for one episode.
+    Each action at time t is rewarded or punished according to how good the future after that action was.
 
-    Hints:
-    - Work backwards from the end of the episode
+    Input:
+    [r0, r1, ..., r_T-1] - immediate rewards after each action taken
+    gamma
+
+    Output:
+    [G0, G1, ..., G_{T-1}] - how good each taken action was (Did it lead to good or worse rewards afterwards?)
+
     - G_t = r_t + gamma * G_{t+1}
+    - G_t = r_t + gamma * r_(t+1) + gamma^2 * r_(t+2) + ...
     - Return a 1D tensor of shape (T,) where T is episode length
+
     """
-    pass
+    G = 0.0
+    returns = []
+
+    for r in reversed(rewards):
+        G = r + gamma * G
+        returns.append(G)
+
+    returns.reverse()
+    return torch.tensor(returns, dtype=torch.float32)
+
 
 
 def train(num_episodes: int = EPISODES,
