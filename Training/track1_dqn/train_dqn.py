@@ -20,16 +20,16 @@ from matplotlib import pyplot as plt
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
-BUFFER_TRESHOLD = 1024  # Only start learning when we have enough data
-BUFFER_CAPACITY = 2048  # When reach capacity, overwrite old data
-MINIBATCH_SIZE = 32     # Minibatch size for each gradient step
+BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
+BUFFER_CAPACITY = 100_000  # When reach capacity, overwrite old data
+MINIBATCH_SIZE = 64     # Minibatch size for each gradient step
 GAMMA = 0.99            # Gamma parameter for target update
-LR = 1e-3               # Learning rate for the ADAM optimizer
-EPSILON = 0.9           # Parameter for epsilon-greedy exploration
-EPS_MIN = 0.01          # Minimal value for epsilon
-EPS_DECAY = 0.99        # Decay rate for exponential decay
+LR = 5e-4               # Learning rate for the ADAM optimizer
+EPSILON = 1             # Parameter for epsilon-greedy exploration
+EPS_MIN = 0.05          # Minimal value for epsilon
+EPS_DECAY = 0.99995     # Decay rate for exponential decay
 
-EPISODES = 30
+EPISODES = 1000
 # --------------------------------------------------------------------------
 
 log_dir = "logs"
