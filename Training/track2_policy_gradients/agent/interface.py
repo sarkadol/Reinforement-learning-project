@@ -5,6 +5,8 @@ from time import sleep
 import torch
 import torch.nn as nn
 from typing import Tuple
+from torch.distributions import Categorical
+
 
 """
     Please make sure this script does not import anything outside of
@@ -47,6 +49,19 @@ class PolicyNet(nn.Module):
         x = self.hidden_layer3(x)
         x = self.output_layer(x)  # logits
         return x
+
+    @torch.no_grad()
+    def act(self, observed_state: torch.Tensor) -> torch.Tensor:
+        """
+        Stochastic PG action: sample a_t ~ π(a|s)
+        """
+        logits = self.forward(observed_state)
+        dist = Categorical(logits=logits)
+        action = dist.sample()  # tensor scalar
+        return action
+
+    def save(self, path: str) -> None:
+        torch.save(self.state_dict(), path)
 
 
 class Policy:
