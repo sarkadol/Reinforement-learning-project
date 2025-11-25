@@ -20,15 +20,16 @@ from torch.distributions import Categorical
 # --------------------------------------------------------------------------
 
 GAMMA = 0.99        # discount factor
-LR = 5e-4           # learning rate for Adam
-EPISODES = 10_000    # total number of training episodes
+LR = 1e-4           # learning rate for Adam
+EPISODES = 20    # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
 
 # --------------------------------------------------------------------------
 # Logging and plotting
 # --------------------------------------------------------------------------
 
-log_dir = "logs"
+script_dir = os.path.dirname(os.path.abspath(__file__))
+log_dir = os.path.join(script_dir, "logs")
 os.makedirs(log_dir, exist_ok=True)
 ts = datetime.now().strftime("%Y%m%d-%H%M%S")
 log_file = os.path.join(log_dir, f"pg_{ts}.log")
@@ -49,7 +50,7 @@ def plot_training(episode_returns, training_losses, out_dir="plots"):
     """
     Plot episode returns and training losses and save them to files.
     """
-    out_dir = os.path.join(out_dir, ts)
+    out_dir = os.path.join(script_dir, out_dir, ts)
     os.makedirs(out_dir, exist_ok=True)
 
     # 1) Episode returns
@@ -83,6 +84,14 @@ def plot_training(episode_returns, training_losses, out_dir="plots"):
         plt.tight_layout()
         plt.savefig(os.path.join(out_dir, "losses.png"))
         plt.close()
+
+    # Save returns and losses to CSV for later plotting
+    returns_path = os.path.join(out_dir, f"dqn_{ts}_returns.csv")
+    losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
+
+    np.savetxt(returns_path, np.array(returns), delimiter=",", header="episode_return", comments="")
+    if len(losses) > 0:
+        np.savetxt(losses_path, np.array(losses), delimiter=",", header="loss", comments="")
 
 
 # --------------------------------------------------------------------------
@@ -347,7 +356,7 @@ def train(num_episodes: int = EPISODES,
     torch.save(policy_net.state_dict(), weights_path)
 
     logger.info("Training finished.")
-    logger.info("Model saved to agent/weights.pth")
+    logger.info(f"Model saved to {weights_path}")
 
     return episode_returns, training_losses
 
