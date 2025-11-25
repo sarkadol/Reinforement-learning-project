@@ -1,0 +1,27 @@
+# How to run the code
+Run from project root directory. You can use these to copy paste in your terminal.
+## Exploration
+### Cars:
+```bash
+python3 -m gymnasium.envs.box2d.car_racing
+```
+```bash
+python3 exploration/watch_car.py
+```
+### Lunar lander:
+```bash
+python3 exploration/watch_landing.py
+```
+
+## Training
+````bash
+python3 Training/track1_dqn/train_dqn.py
+````
+Evaluate like our teachers:
+````bash
+python3 eval.py --track 0 --load_path Training/track1_dqn/agent
+````
+Watch trained agent:
+```bash
+python3 watch_trained_agent.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1 --render --fps 40
+```
