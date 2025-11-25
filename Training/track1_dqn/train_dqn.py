@@ -29,10 +29,11 @@ EPSILON = 1             # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05          # Minimal value for epsilon
 EPS_DECAY = 0.99995     # Decay rate for exponential decay
 
-EPISODES = 1000
+EPISODES = 2
 # --------------------------------------------------------------------------
 
-log_dir = "logs"
+script_dir = os.path.dirname(os.path.abspath(__file__))
+log_dir = os.path.join(script_dir, "logs")
 os.makedirs(log_dir, exist_ok=True)
 ts = datetime.now().strftime("%Y%m%d-%H%M%S")
 log_file = os.path.join(log_dir, f"dqn_{ts}.log")
@@ -49,7 +50,7 @@ if not logger.handlers:
     logger.addHandler(sh)
 
 def plot_training(episode_returns, training_losses, eps_history=None, out_dir="plots"):
-    out_dir = os.path.join(out_dir, ts)
+    out_dir = os.path.join(script_dir, out_dir, ts)
     os.makedirs(out_dir, exist_ok=True)
 
     # 1) Episode returns
@@ -93,6 +94,18 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
         plt.tight_layout()
         plt.savefig(os.path.join(out_dir, "epsilon.png"))
         plt.close()
+
+
+    # Save returns and losses to CSV for later plotting
+    returns_path = os.path.join(out_dir, f"dqn_{ts}_returns.csv")
+    losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
+
+    np.savetxt(returns_path, np.array(returns), delimiter=",", header="episode_return", comments="")
+    if len(losses) > 0:
+        np.savetxt(losses_path, np.array(losses), delimiter=",", header="loss", comments="")
+
+
+    logger.info(f"Saved training traces to {returns_path} and {losses_path}")
 
 # ---------------------------------------------------------------------------
 
@@ -423,7 +436,11 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     env.close()
 
     # Save final trained weights for interface.py
-    torch.save(q_online.state_dict(), "agent/weights.pth")
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    agent_dir = os.path.join(script_dir, "agent")
+    os.makedirs(agent_dir, exist_ok=True)
+    weights_path = os.path.join(agent_dir, "weights.pth")
+    torch.save(q_online.state_dict(), weights_path)
     logger.info("Training finished.")
     logger.info("Model saved to agent/weights.pth")
 
@@ -433,4 +450,3 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 if __name__ == "__main__":
     returns, losses = train(num_episodes=EPISODES)
     plot_training(returns, losses)
-
