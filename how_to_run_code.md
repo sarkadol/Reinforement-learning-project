@@ -25,3 +25,7 @@ Watch trained agent:
 ```bash
 python3 watch_trained_agent.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1 --render --fps 40
 ```
+Visualize value heatmaps:
+```bash
+python3 visualize_heatmap.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1
+```
