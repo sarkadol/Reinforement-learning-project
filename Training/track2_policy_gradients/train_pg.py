@@ -21,7 +21,7 @@ from torch.distributions import Categorical
 
 GAMMA = 0.99        # discount factor
 LR = 1e-4           # learning rate for Adam
-EPISODES = 20    # total number of training episodes
+EPISODES = 10_000   # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
 
 # --------------------------------------------------------------------------
@@ -260,8 +260,8 @@ def train(num_episodes: int = EPISODES,
 -----------------------------------------------------------------------------------
 
     in code:
-    η = policy_net
-    θ = value_net
+    η = value_net
+    θ = policy_net
     """
     env = make_env()
     obs_dim = env.observation_space.shape[0]
@@ -311,14 +311,15 @@ def train(num_episodes: int = EPISODES,
             log_probs.append(log_prob)
 
             obs = next_obs
-
         # episode finished
+
         total_return = sum(episode_rewards)
         episode_returns.append(total_return)
         # 2) G
         # t = T-1 down to 0
         # G ← r_(t) + γ · G
         G_t = compute_returns(episode_rewards, GAMMA).to(device)
+        G_t = (G_t - G_t.mean()) / (G_t.std() + 1e-8)
 
         # 3) compute losses and gradients
         # η ← η + α_V · [ G − Vη(st)] · ∇ηVη(st);
@@ -327,7 +328,7 @@ def train(num_episodes: int = EPISODES,
         values_t = torch.stack(values).to(device).squeeze(-1)  # (T,)
         log_probs_t = torch.stack(log_probs).to(device)  # (T,)
 
-        # 3) Advantages A_t = G_t - V(s_t), stop grad through V in policy loss
+        # 3) Advantages A_t = G_t - V(s_t)
         advantages = G_t - values_t.detach()
         advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
@@ -337,6 +338,11 @@ def train(num_episodes: int = EPISODES,
         loss = policy_loss + value_loss
 
         # 5) Gradient step
+        torch.nn.utils.clip_grad_norm_(
+            list(policy_net.parameters()) + list(value_net.parameters()),
+            max_norm=1.0
+        )
+
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
