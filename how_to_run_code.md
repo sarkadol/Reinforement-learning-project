@@ -41,3 +41,12 @@ python3 Training/track2_policy_gradients/train_pg.py
 ````bash
 python3 eval.py --track 1 --load_path Training/track2_policy_gradients/agent 
 ````
+````bash
+python3 watch_trained_agent.py --track 1 --load_path Training/track2_policy_gradients/agent --render --fps 40
+````
+````bash
+python3 visualize_heatmap.py --track 1 --load_path Training/track2_policy_gradients/agent
+````
+````bash
+python3 visualize_run.py -track 1 --load_path Training/track2_policy_gradients/agent --eps 10
+````
