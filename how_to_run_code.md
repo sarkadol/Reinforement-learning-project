@@ -38,3 +38,6 @@ python3 visualize_heatmap.py --track 0 --load_path Training/track1_dqn/odevzdany
 ````bash
 python3 Training/track2_policy_gradients/train_pg.py 
 ````
+````bash
+python3 eval.py --track 1 --load_path Training/track2_policy_gradients/agent 
+````
