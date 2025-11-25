@@ -1,10 +1,6 @@
 """
 Training script skeleton for a policy-gradient agent (REINFORCE with value baseline)
 on the LunarLander-v3 environment.
-
-Fill in the TODO sections.
-Run with activated venv:
-    python3 train_pg.py
 """
 
 import gymnasium as gym
@@ -25,7 +21,7 @@ from torch.distributions import Categorical
 
 GAMMA = 0.99        # discount factor
 LR = 5e-4           # learning rate for Adam
-EPISODES = 1000     # total number of training episodes
+EPISODES = 10_000    # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
 
 # --------------------------------------------------------------------------
@@ -171,10 +167,6 @@ def make_env(seed: int | None = None):
     return env
 
 
-# --------------------------------------------------------------------------
-# TODO: Implement these functions yourself
-# --------------------------------------------------------------------------
-
 def select_action(policy_net: PolicyNet,
                   state: torch.Tensor) -> tuple[int, torch.Tensor]:
     """
@@ -223,8 +215,8 @@ def compute_returns(rewards: list[float],
     G = 0.0
     returns = []
 
-    for r in reversed(rewards):
-        G = r + gamma * G
+    for r in reversed(rewards):      # from t = T-1 to 0
+        G = r + gamma * G            # G ← r_(t) + γ · G
         returns.append(G)
 
     returns.reverse()
@@ -234,30 +226,130 @@ def compute_returns(rewards: list[float],
 def train(num_episodes: int = EPISODES,
           device: str = "cpu"):
     """
-    TODO:
     Train a policy-gradient agent on LunarLander-v3 using REINFORCE with
     a value baseline.
 
-    Expected structure (you decide the exact implementation):
-    - Create env = make_env(SEED)
-    - Get obs_dim and n_actions from env
-    - Create PolicyNet and ValueNet, move to device
-    - Create optimizers (e.g. one Adam for both, or separate)
-    - For each episode:
-        * Reset env, collect:
-            states, actions, rewards, log_probs, values
-          until done.
-        * Compute returns G_t using compute_returns(...)
-        * Compute advantages A_t = G_t - V(s_t)
-        * Compute policy loss:
-              L_policy = -sum(log_prob_t * advantage_t)
-        * Compute value loss:
-              L_value = MSE(V(s_t), G_t)
-        * Combine losses and call backward() and optimizer.step()
-        * Track episode return and total loss for plotting
-    - Return episode_returns, training_losses
+-----------------------------------------------------------------------------------
+    Algorithm REINFORCE with baseline from slides:
+    Input:
+        Black-box MDP M = (S, A, p,r),
+        policy parametrization π_θ,
+        value parametrization V_η,
+        learning rates α_π, α_V for the two approximators
+
+    Output: Approximation πθ of π*
+
+    repeat
+        s0 ∼ initial distribution;
+        generate episode τ = s0, a0,r1,s1, a1,r2,s2, a2,r3,s3, . . . ,rT ,sT using πθ;
+        G ← 0;
+        for t = T − 1 to 0 do
+            G ← r_(t+1) + γ · G;
+            η ← η + α_V · [ G − Vη(st)] · ∇ηVη(st);
+            θ ← θ + α_π · γ^t · [G − V_η(s_t)] · ∇_θ log π_θ(a_t|s_t)
+    until timeout;
+-----------------------------------------------------------------------------------
+
+    in code:
+    η = policy_net
+    θ = value_net
     """
-    pass
+    env = make_env()
+    obs_dim = env.observation_space.shape[0]
+    n_actions = env.action_space.n      # 4 discrete actions
+
+    device = torch.device(device)
+
+    policy_net = PolicyNet(obs_dim=obs_dim, n_actions=n_actions).to(device)
+    value_net = ValueNet(obs_dim=obs_dim).to(device)
+
+    optimizer = torch.optim.Adam(
+        list(policy_net.parameters()) + list(value_net.parameters()),
+        lr=LR,
+    )
+
+    training_losses = []
+    episode_returns = []
+
+    logger.info("Starting training...")
+    logger.info("---------------Parameters---------------")
+    logger.info(f"Learning rate: {LR}")
+    logger.info(f"Gamma: {GAMMA}")
+    logger.info(f"Device: {device}")
+    logger.info("---------------------------------------\n")
+
+    for episode in range(num_episodes):
+        obs, info = env.reset()
+        done = False
+
+        episode_rewards = []
+        log_probs = []
+        values = []
+
+        # 1) generate episode
+
+        while not done:
+            # interact with the environment until the episode is done
+            value = value_net(obs.to(device))
+            values.append(value)
+
+            # select action and see the result
+            action, log_prob = select_action(policy_net, obs.to(device))
+            next_obs, reward, terminated, truncated, info = env.step(int(action))
+            done = terminated or truncated
+
+            episode_rewards.append(reward)
+            log_probs.append(log_prob)
+
+            obs = next_obs
+
+        # episode finished
+        total_return = sum(episode_rewards)
+        episode_returns.append(total_return)
+        # 2) G
+        # t = T-1 down to 0
+        # G ← r_(t) + γ · G
+        G_t = compute_returns(episode_rewards, GAMMA).to(device)
+
+        # 3) compute losses and gradients
+        # η ← η + α_V · [ G − Vη(st)] · ∇ηVη(st);
+        # θ ← θ + α_π · γ^t · [G − V_η(s_t)] · ∇_θ log π_θ(a_t|s_t)
+
+        values_t = torch.stack(values).to(device).squeeze(-1)  # (T,)
+        log_probs_t = torch.stack(log_probs).to(device)  # (T,)
+
+        # 3) Advantages A_t = G_t - V(s_t), stop grad through V in policy loss
+        advantages = G_t - values_t.detach()
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+        # 4) Losses (sum over t == loop over t)
+        policy_loss = -(log_probs_t * advantages).sum()
+        value_loss = torch.nn.functional.mse_loss(values_t, G_t)
+        loss = policy_loss + value_loss
+
+        # 5) Gradient step
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+        training_losses.append(loss.item())
+
+        ep_info = info.get("episode")
+        if ep_info is not None:
+            logger.info(f"Episode {episode + 1}/{num_episodes} finished, return= {ep_info['r']:.2f}")
+
+    env.close()
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    agent_dir = os.path.join(script_dir, "agent")
+    os.makedirs(agent_dir, exist_ok=True)
+    weights_path = os.path.join(agent_dir, "weights.pth")
+    torch.save(policy_net.state_dict(), weights_path)
+
+    logger.info("Training finished.")
+    logger.info("Model saved to agent/weights.pth")
+
+    return episode_returns, training_losses
 
 
 if __name__ == "__main__":

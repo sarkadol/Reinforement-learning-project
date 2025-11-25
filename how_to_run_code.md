@@ -1,5 +1,10 @@
 # How to run the code
 Run from project root directory. You can use these to copy paste in your terminal.
+Venv (Sarka):
+sarka@SARKA-Thinkpad:/mnt/c/Users/sarka/PycharmProjects/Reinforcement-learning$ 
+```bash
+source ~/.virtualenvs/Reinforcement-learning/bin/activate
+```
 ## Exploration
 ### Cars:
 ```bash
@@ -13,7 +18,7 @@ python3 exploration/watch_car.py
 python3 exploration/watch_landing.py
 ```
 
-## Training
+## Training track 1
 ````bash
 python3 Training/track1_dqn/train_dqn.py
 ````
@@ -29,3 +34,7 @@ Visualize value heatmaps:
 ```bash
 python3 visualize_heatmap.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1
 ```
+## Track 2 
+````bash
+python3 Training/track2_policy_gradients/train_pg.py 
+````
