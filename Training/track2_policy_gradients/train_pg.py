@@ -20,9 +20,10 @@ from torch.distributions import Categorical
 # --------------------------------------------------------------------------
 
 GAMMA = 0.99        # discount factor
-LR = 1e-4           # learning rate for Adam
-EPISODES = 10_000   # total number of training episodes
+LR = 1e-3          # learning rate for Adam
+EPISODES = 1000     # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
+LR_VALUE = 1e-4     # learning rate for Value network
 
 # --------------------------------------------------------------------------
 # Logging and plotting
@@ -200,7 +201,7 @@ def select_action(policy_net: PolicyNet,
     # Log prob of that action
     log_prob = dist.log_prob(action)
 
-    return action.item(), log_prob
+    return action.item(), log_prob.squeeze(0)
 
 
 def compute_returns(rewards: list[float],
@@ -272,10 +273,16 @@ def train(num_episodes: int = EPISODES,
     policy_net = PolicyNet(obs_dim=obs_dim, n_actions=n_actions).to(device)
     value_net = ValueNet(obs_dim=obs_dim).to(device)
 
-    optimizer = torch.optim.Adam(
-        list(policy_net.parameters()) + list(value_net.parameters()),
+    optimizer_policy = torch.optim.Adam(
+        policy_net.parameters(),
         lr=LR,
     )
+    
+    optimizer_value = torch.optim.Adam(
+        value_net.parameters(),
+        lr=LR_VALUE,
+    )
+
 
     training_losses = []
     episode_returns = []
@@ -333,21 +340,48 @@ def train(num_episodes: int = EPISODES,
         advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
         # 4) Losses (sum over t == loop over t)
-        policy_loss = -(log_probs_t * advantages).sum()
+        discounts = GAMMA ** torch.arange(len(advantages), device=device)
+        policy_loss = -(log_probs_t * advantages * discounts).sum()
+        
         value_loss = torch.nn.functional.mse_loss(values_t, G_t)
         loss = policy_loss + value_loss
 
         # 5) Gradient step
-        torch.nn.utils.clip_grad_norm_(
-            list(policy_net.parameters()) + list(value_net.parameters()),
-            max_norm=1.0
-        )
 
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+        # Update policy network
+        optimizer_policy.zero_grad()
+        policy_loss.backward()
+        # Clip gradiants
+        torch.nn.utils.clip_grad_norm_(
+            policy_net.parameters(),
+            max_norm=2.0
+        )
+        optimizer_policy.step()
+        
+        # Update value network
+        optimizer_value.zero_grad()
+        value_loss.backward()
+        torch.nn.utils.clip_grad_norm_(
+            value_net.parameters(), 
+            max_norm=0.5)
+        optimizer_value.step()
 
         training_losses.append(loss.item())
+        
+        
+        if (episode + 1) % 20 == 0:
+            with torch.no_grad():
+                print(f"Ep {episode+1} | Return {total_return:.1f} | "
+                    f"Adv mean {advantages.mean().item():.3f} std {advantages.std().item():.3f} | "
+                    f"Policy loss {policy_loss.item():.3f} | Value loss {value_loss.item():.3f}")
+            # print grad norms for policy
+            total_gnorm = 0.0
+            for p in policy_net.parameters():
+                if p.grad is not None:
+                    total_gnorm += p.grad.norm().item() ** 2
+            total_gnorm = total_gnorm ** 0.5
+            print(f"Policy grad norm: {total_gnorm:.3f}")
+            print("Value min/max:", values_t.min().item(), values_t.max().item())
 
         ep_info = info.get("episode")
         if ep_info is not None:
