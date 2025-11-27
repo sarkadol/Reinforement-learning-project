@@ -48,5 +48,5 @@ python3 watch_trained_agent.py --track 1 --load_path Training/track2_policy_grad
 python3 visualize_heatmap.py --track 1 --load_path Training/track2_policy_gradients/agent
 ````
 ````bash
-python3 visualize_run.py -track 1 --load_path Training/track2_policy_gradients/agent --eps 10
+python3 visualize_run.py --track 1 --load_path Training/track2_policy_gradients/agent --eps 10
 ````
