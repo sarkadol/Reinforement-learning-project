@@ -20,8 +20,8 @@ from torch.distributions import Categorical
 # --------------------------------------------------------------------------
 
 GAMMA = 0.99        # discount factor
-LR = 1e-3          # learning rate for Adam
-EPISODES = 1000     # total number of training episodes
+LR_POLICY = 1e-3          # learning rate for Policy network
+EPISODES = 10_000     # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
 LR_VALUE = 1e-4     # learning rate for Value network
 
@@ -275,7 +275,7 @@ def train(num_episodes: int = EPISODES,
 
     optimizer_policy = torch.optim.Adam(
         policy_net.parameters(),
-        lr=LR,
+        lr=LR_POLICY,
     )
     
     optimizer_value = torch.optim.Adam(
@@ -289,7 +289,7 @@ def train(num_episodes: int = EPISODES,
 
     logger.info("Starting training...")
     logger.info("---------------Parameters---------------")
-    logger.info(f"Learning rate: {LR}")
+    logger.info(f"Learning rate: {LR_POLICY}")
     logger.info(f"Gamma: {GAMMA}")
     logger.info(f"Device: {device}")
     logger.info("---------------------------------------\n")
