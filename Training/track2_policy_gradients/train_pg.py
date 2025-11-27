@@ -326,7 +326,7 @@ def train(num_episodes: int = EPISODES,
         # t = T-1 down to 0
         # G ← r_(t) + γ · G
         G_t = compute_returns(episode_rewards, GAMMA).to(device)
-        G_t = (G_t - G_t.mean()) / (G_t.std() + 1e-8)
+        # G_t = (G_t - G_t.mean()) / (G_t.std() + 1e-8)
 
         # 3) compute losses and gradients
         # η ← η + α_V · [ G − Vη(st)] · ∇ηVη(st);
@@ -340,8 +340,9 @@ def train(num_episodes: int = EPISODES,
         advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
         # 4) Losses (sum over t == loop over t)
-        discounts = GAMMA ** torch.arange(len(advantages), device=device)
-        policy_loss = -(log_probs_t * advantages * discounts).sum()
+        # discounts = GAMMA ** torch.arange(len(advantages), device=device)
+        # this is aready done in compute_returns, now we discount twice
+        policy_loss = -(log_probs_t * advantages).sum()
         
         value_loss = torch.nn.functional.mse_loss(values_t, G_t)
         loss = policy_loss + value_loss
