@@ -20,10 +20,10 @@ from torch.distributions import Categorical
 # --------------------------------------------------------------------------
 
 GAMMA = 0.99        # discount factor
-LR_POLICY = 1e-3          # learning rate for Policy network
+LR_POLICY = 1e-4          # learning rate for Policy network
 EPISODES = 10_000     # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
-LR_VALUE = 1e-4     # learning rate for Value network
+LR_VALUE = 1e-3     # learning rate for Value network
 
 # --------------------------------------------------------------------------
 # Logging and plotting
@@ -47,7 +47,7 @@ if not logger.handlers:
     logger.addHandler(sh)
 
 
-def plot_training(episode_returns, training_losses, out_dir="plots"):
+def plot_training(episode_returns, training_losses, policy_losses, value_losses, out_dir="plots"):
     """
     Plot episode returns and training losses and save them to files.
     """
@@ -86,13 +86,43 @@ def plot_training(episode_returns, training_losses, out_dir="plots"):
         plt.savefig(os.path.join(out_dir, "losses.png"))
         plt.close()
 
+    # 2) policy losses
+    if len(policy_losses) > 0:
+        plt.figure()
+        plt.plot(policy_losses, label="Policy loss")
+        plt.xlabel("Update step")
+        plt.ylabel("Policy loss")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(os.path.join(out_dir, "policy_losses.png"))
+        plt.close()
+
+    # 2) value losses
+    if len(value_losses) > 0:
+        plt.figure()
+        plt.plot(value_losses, label="Value loss")
+        plt.xlabel("Update step")
+        plt.ylabel("Value loss")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(os.path.join(out_dir, "value_losses.png"))
+        plt.close()
+
     # Save returns and losses to CSV for later plotting
     returns_path = os.path.join(out_dir, f"dqn_{ts}_returns.csv")
     losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
+    policy_path = os.path.join(out_dir, f"dqn_{ts}_policy_losses.csv")
+    value_path = os.path.join(out_dir, f"dqn_{ts}_value_losses.csv")
 
-    np.savetxt(returns_path, np.array(returns), delimiter=",", header="episode_return", comments="")
-    if len(losses) > 0:
-        np.savetxt(losses_path, np.array(losses), delimiter=",", header="loss", comments="")
+    np.savetxt(returns_path, np.array(episode_returns), delimiter=",", header="episode_return", comments="")
+    if len(training_losses) > 0:
+        np.savetxt(losses_path, np.array(training_losses), delimiter=",", header="loss", comments="")
+    if len(policy_losses) > 0:
+        np.savetxt(policy_path, np.array(policy_losses), delimiter=",", header="policy_loss", comments="")
+    if len(value_losses) > 0:
+        np.savetxt(value_path, np.array(value_losses), delimiter=",", header="value_loss", comments="")
 
 
 # --------------------------------------------------------------------------
@@ -285,6 +315,8 @@ def train(num_episodes: int = EPISODES,
 
 
     training_losses = []
+    policy_training_losses = []
+    value_training_losses = []
     episode_returns = []
 
     logger.info("Starting training...")
@@ -293,7 +325,7 @@ def train(num_episodes: int = EPISODES,
     logger.info(f"Learning rate value net: {LR_VALUE}")
     logger.info(f"Gamma: {GAMMA}")
     logger.info(f"Device: {device}")
-    logger.info("---------------------------------------\n")
+    logger.info("---------------------------------------")
 
     for episode in range(num_episodes):
         obs, info = env.reset()
@@ -369,6 +401,8 @@ def train(num_episodes: int = EPISODES,
         optimizer_value.step()
 
         training_losses.append(loss.item())
+        policy_training_losses.append(policy_loss.item())
+        value_training_losses.append(value_loss.item())
         
         
         if (episode + 1) % 20 == 0:
@@ -400,9 +434,9 @@ def train(num_episodes: int = EPISODES,
     logger.info("Training finished.")
     logger.info(f"Model saved to {weights_path}")
 
-    return episode_returns, training_losses
+    return episode_returns, training_losses, policy_training_losses, value_training_losses
 
 
 if __name__ == "__main__":
-    returns, losses = train(num_episodes=EPISODES)
-    plot_training(returns, losses)
+    returns, losses, policy_losses, value_losses = train(num_episodes=EPISODES)
+    plot_training(returns, losses, policy_losses, value_losses)
