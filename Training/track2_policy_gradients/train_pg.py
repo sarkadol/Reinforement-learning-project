@@ -289,7 +289,8 @@ def train(num_episodes: int = EPISODES,
 
     logger.info("Starting training...")
     logger.info("---------------Parameters---------------")
-    logger.info(f"Learning rate: {LR_POLICY}")
+    logger.info(f"Learning rate policy net: {LR_POLICY}")
+    logger.info(f"Learning rate value net: {LR_VALUE}")
     logger.info(f"Gamma: {GAMMA}")
     logger.info(f"Device: {device}")
     logger.info("---------------------------------------\n")
