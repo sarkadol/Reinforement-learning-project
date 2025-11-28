@@ -25,7 +25,7 @@ from matplotlib import pyplot as plt
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
 BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
-BUFFER_CAPACITY = 100_000  # When reach capacity, overwrite old data
+BUFFER_CAPACITY = 10_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
 LR = 5e-4  # Learning rate for the ADAM optimizer
@@ -113,42 +113,41 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
 
 # ---------------------------------------------------------------------------
 
-class DQNNet(nn.Module):
-    """
-    Neural network that approximates Q(s,a) - Q value for each state-action pair.
-    - input: observed state
-    - outputs: Q-values for each action.
-    """
-
-    def __init__(self, observed_states_dimensions: int, n_actions: int):
+class ConvDQNNet(nn.Module):
+    def __init__(self, n_actions: int):
         super().__init__()
-        self.input_layer = nn.Linear(observed_states_dimensions, 128)
-        self.hidden_layer1 = nn.ReLU()
-        self.hidden_layer2 = nn.Linear(128, 128)
-        self.hidden_layer3 = nn.ReLU()
-        self.output_layer = nn.Linear(128, n_actions)
+        # input: (3, 96, 96)
+        self.conv = nn.Sequential(
+            nn.Conv2d(3, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),  # -> (64, 10, 10)
+            nn.ReLU(),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1),  # -> (64, 8, 8)
+            nn.ReLU(),
+        )
+
+        self.fc = nn.Sequential(
+            nn.Linear(64 * 8 * 8, 512),
+            nn.ReLU(),
+            nn.Linear(512, n_actions),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass through the network.
-        Returns Q-values for each action given the observed state x.
-        """
-
+        # x shape: (B, C, H, W)
         if isinstance(x, np.ndarray):
             x = torch.from_numpy(x).to(next(self.parameters()).device).float()
-        elif x.dim() == 1:
+
+        if x.dim() == 3:  # (C, H, W) -> add batch
             x = x.unsqueeze(0)
 
-        x = self.input_layer(x)  # (batch_size, obs_dim) -> (batch_size, 128)
-        x = self.hidden_layer1(x)  # ReLU
-        x = self.hidden_layer2(x)  # (batch_size, 128)
-        x = self.hidden_layer3(x)  # ReLU
-        x = self.output_layer(x)  # (batch_size, n_actions)
+        x = self.conv(x)
+        x = x.view(x.size(0), -1)
+        x = self.fc(x)
         return x
 
 
 class ReplayBuffer:
-    def __init__(self, capacity: int, observed_state_dimensions: int):
+    def __init__(self, capacity: int, obs_shape: tuple[int, ...]):
         """
         A simple replay buffer to store transitions (s, a, r, s', done).
         """
@@ -157,21 +156,14 @@ class ReplayBuffer:
         self.capacity = capacity
         self.position = 0
         self.full_capacity_reached = False
+        self.obs_shape = obs_shape
 
-        # The state is an 8-dimensional vector:
-        # the coordinates of the lander in x & y,
-        # its linear velocities in x & y,
-        # its angle, its angular velocity,
-        # and two booleans that represent whether each leg is in contact with the ground or not.
-        self.observed_state_dimensions = observed_state_dimensions
-
-        # arrays that store the transitions
-        # one transition is (state, action, reward, next_state, done)
-        self.states = np.zeros((capacity, observed_state_dimensions), dtype=np.float32)
-        self.actions = np.zeros(capacity)
-        self.rewards = np.zeros(capacity)
-        self.next_states = np.zeros((capacity, observed_state_dimensions), dtype=np.float32)
+        self.states = np.zeros((capacity, *obs_shape), dtype=np.uint8)
+        self.actions = np.zeros(capacity, dtype=np.int64)
+        self.rewards = np.zeros(capacity, dtype=np.float32)
+        self.next_states = np.zeros((capacity, *obs_shape), dtype=np.uint8)
         self.dones = np.zeros(capacity)
+
 
     def add(self, state, action, reward, next_state, done):
         """
@@ -222,16 +214,11 @@ class ReplayBuffer:
 
 
 def make_env(seed: int | None = None):
-    """
-    Create the LunarLander-v3 environment with the same wrappers as in the homework.
-    """
-    env = gym.make("LunarLander-v3")
-    # Limit max episode length
+    env = gym.make("CarRacing-v3", continuous=False, render_mode=None)
+
+    # Optional but useful:
     env = TimeLimit(env=env, max_episode_steps=1000)
-    # Have obs, rewards etc. as torch tensors instead of numpy
-    env = ArrayConversion(env=env, env_xp=np, target_xp=torch)
-    # Keep track of last 10 episode statistics
-    env = RecordEpisodeStatistics(env=env, stats_key='episode', buffer_length=10)
+    env = RecordEpisodeStatistics(env=env, stats_key="episode", buffer_length=10)
 
     if seed is not None:
         env.reset(seed=seed)
@@ -239,16 +226,18 @@ def make_env(seed: int | None = None):
     return env
 
 
-def epsilon_greedy_action(q_net: DQNNet, observed_state: torch.Tensor,
+
+def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
                           epsilon: float, n_actions: int) -> int:
     """
     Return an action index (int) using epsilon-greedy rule.
 
-    Possible actions for Lunar Lander:
+    Possible actions for Car Racing:
     0: do nothing
-    1: fire left orientation engine
-    2: fire main engine
-    3: fire right orientation engine
+    1: steer right
+    2: steer left
+    3: gas
+    4: brake
 
     Epsilon-greedy policy
     ----------------------
@@ -281,8 +270,14 @@ def epsilon_greedy_action(q_net: DQNNet, observed_state: torch.Tensor,
             chosen_action = q_values.argmax(dim=1).item()
         return chosen_action
 
+def preprocess_obs(obs: np.ndarray) -> np.ndarray:
+    # obs: (96, 96, 3), uint8
+    # Just rearrange to (C, H, W); keep uint8
+    obs = np.transpose(obs, (2, 0, 1))
+    return obs
 
-def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
+
+def optimize_step(q_online: ConvDQNNet, q_target: ConvDQNNet, replay: ReplayBuffer,
                   optimizer: torch.optim.Optimizer, batch_size: int,
                   gamma: float, device: torch.device):
     """
@@ -291,10 +286,11 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
     states, actions, rewards, next_states, done = replay.sample(batch_size)
 
     # 2) Convert to torch tensors on the right device
-    states_t = torch.as_tensor(states, device=device, dtype=torch.float32)  # (B, obs_dim)
+    states_t = torch.as_tensor(states, device=device, dtype=torch.float32) / 255.0
     actions_t = torch.as_tensor(actions, device=device, dtype=torch.int64)  # (B,)
     rewards_t = torch.as_tensor(rewards, device=device, dtype=torch.float32)  # (B,)
-    next_states_t = torch.as_tensor(next_states, device=device, dtype=torch.float32)  # (B, obs_dim)
+    next_states_t = torch.as_tensor(next_states, device=device, dtype=torch.float32) / 255.0
+
     done_t = torch.as_tensor(done, device=device, dtype=torch.float32)  # (B,)
 
     # Main network q-values - Q(s, a, \theta)
@@ -342,7 +338,7 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
 
 def train(num_episodes: int = 500, device: str = "cpu"):
     """
-    Train a DQN agent on LunarLander-v3 environment.
+    Train a DQN agent on CarRacing-v3 environment.
     """
     env = make_env()
     obs_dim = env.observation_space.shape[0]
@@ -350,14 +346,16 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     device = torch.device(device)
 
-    q_online = DQNNet(obs_dim, n_actions).to(device)
-    q_target = DQNNet(obs_dim, n_actions).to(device)
+    q_online = ConvDQNNet(n_actions).to(device)
+    q_target = ConvDQNNet(n_actions).to(device)
     q_target.load_state_dict(q_online.state_dict())
+
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
     # this stores the transitions so we can sample from them during learning
-    replay = ReplayBuffer(capacity=BUFFER_CAPACITY, observed_state_dimensions=obs_dim)
+    obs_shape = (3, 96, 96)  # after preprocessing, see next section
+    replay = ReplayBuffer(capacity=BUFFER_CAPACITY, obs_shape=obs_shape)
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
@@ -365,7 +363,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     training_losses = []  # for plotting later
 
     logger.info("Starting training...")
-    logger.info("\n---------------Parameters---------------")
+    logger.info("---------------Parameters---------------")
     logger.info(f"Learning rate: {LR}")
     logger.info(f"Gamma: {GAMMA}")
     logger.info(f"Epsilon start: {EPSILON}, min: {EPS_MIN}, decay: {EPS_DECAY}")
@@ -373,56 +371,56 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     logger.info(f"Replay buffer size: {BUFFER_CAPACITY}, learning starts at: {BUFFER_TRESHOLD}")
     logger.info(f"Minibatch size: {MINIBATCH_SIZE}")
     logger.info(f"Device: {device}")
-    logger.info("---------------------------------------\n")
+    logger.info("---------------------------------------")
 
     for episode in range(num_episodes):
         obs, info = env.reset()
+        state = preprocess_obs(obs)
         done = False
         episode_return = 0.0
 
         while not done:
             global_step += 1
 
-            # obs is already a torch tensor, thanks to ArrayConversion
-            obs_tensor = obs.to(device).float()
+            # state is numpy (3,96,96); convert to tensor for action selection
+            state_tensor = torch.as_tensor(state, device=device, dtype=torch.float32)
 
-            # choose action
-            action = epsilon_greedy_action(q_online, obs_tensor, epsilon, n_actions)
+            action = epsilon_greedy_action(q_online, state_tensor, epsilon, n_actions)
 
-            # take one step in environment (do the chosen action)
             next_obs, reward, terminated, truncated, info = env.step(int(action))
             done = terminated or truncated
-
             episode_return += float(reward)
 
-            # Store transition into replay buffer
+            next_state = preprocess_obs(next_obs)
+
+            # store transition in replay
             replay.add(
-                obs.cpu().numpy(),
+                state,
                 int(action),
                 float(reward),
-                next_obs.cpu().numpy(),
-                done,
+                next_state,
+                float(done),
             )
 
-            obs = next_obs
+            state = next_state
 
-            # Only start learning when we have enough data
             if len(replay) >= BUFFER_TRESHOLD:
-                loss = optimize_step(q_online, q_target, replay, optimizer,
-                                     batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device)
-
+                loss = optimize_step(
+                    q_online, q_target, replay, optimizer,
+                    batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device
+                )
                 training_losses.append(loss)
-                logger.debug(f"Episode {episode + 1}, step {global_step}, loss={loss:.4f}")
 
                 # Polyak averaging
                 target_state_dict = q_target.state_dict()
                 online_state_dict = q_online.state_dict()
                 for key in online_state_dict:
-                    target_state_dict[key] = online_state_dict[key] * POLYAK_AVG + target_state_dict[key] * (
-                                1 - POLYAK_AVG)
+                    target_state_dict[key] = (
+                            online_state_dict[key] * POLYAK_AVG
+                            + target_state_dict[key] * (1 - POLYAK_AVG)
+                    )
                 q_target.load_state_dict(target_state_dict)
 
-            # Epsilon decay (exponential)
             epsilon = max(EPS_MIN, epsilon * EPS_DECAY)
 
         episode_returns.append(episode_return)
