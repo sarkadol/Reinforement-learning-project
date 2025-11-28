@@ -33,8 +33,8 @@ EPSILON = 1  # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05  # Minimal value for epsilon
 EPS_DECAY = 0.99995  # Decay rate for exponential decay
 
-EPISODES = 10_000
-SKIP_FRAMES_AT_START = 50   # skip the zoom
+EPISODES = 1000
+SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
 
 # --------------------------------------------------------------------------
 
@@ -116,15 +116,15 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
 # ---------------------------------------------------------------------------
 
 class ConvDQNNet(nn.Module):
-    def __init__(self, n_actions: int):
+    def __init__(self, n_actions: int, in_channels: int = 4):
         super().__init__()
-        # input: (3, 96, 96)
+        # input: (in_channels, 96, 96)
         self.conv = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
+            nn.Conv2d(in_channels, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=4, stride=2),  # -> (64, 10, 10)
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),            # -> (64, 10, 10)
             nn.ReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1),  # -> (64, 8, 8)
+            nn.Conv2d(64, 64, kernel_size=3, stride=1),            # -> (64, 8, 8)
             nn.ReLU(),
         )
 
@@ -135,7 +135,6 @@ class ConvDQNNet(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x shape: (B, C, H, W)
         if isinstance(x, np.ndarray):
             x = torch.from_numpy(x).to(next(self.parameters()).device).float()
 
@@ -214,6 +213,28 @@ class ReplayBuffer:
         else:
             return self.position
 
+class FrameStack:
+    def __init__(self, k: int):
+        self.k = k
+        self.frames = None
+
+    def reset(self, frame: np.ndarray) -> np.ndarray:
+        """
+        frame: (1, H, W) grayscale
+        returns stacked state: (k, H, W)
+        """
+        self.frames = [frame for _ in range(self.k)]
+        return np.concatenate(self.frames, axis=0)
+
+    def step(self, frame: np.ndarray) -> np.ndarray:
+        """
+        frame: (1, H, W)
+        returns new stacked state: (k, H, W)
+        """
+        self.frames.pop(0)
+        self.frames.append(frame)
+        return np.concatenate(self.frames, axis=0)
+
 
 def make_env(seed: int | None = None):
     env = gym.make("CarRacing-v3", continuous=False, render_mode=None)
@@ -274,10 +295,22 @@ def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
         return chosen_action
 
 def preprocess_obs(obs: np.ndarray) -> np.ndarray:
-    # obs: (96, 96, 3), uint8
-    # Just rearrange to (C, H, W); keep uint8
-    obs = np.transpose(obs, (2, 0, 1))
-    return obs
+    """
+    obs: (96, 96, 3) uint8 RGB from env
+    return: (1, 96, 96) uint8 grayscale (no normalization yet)
+    """
+    # RGB -> grayscale using luminance weights
+    gray = np.dot(obs[..., :3], [0.299, 0.587, 0.114])  # (96, 96), float64
+    # gray = np.dot(obs[..., :3], [1/3,1/3,1/3])  # (96, 96), float64
+
+
+    # Clip & convert back to uint8
+    gray = np.clip(gray, 0, 255).astype(np.uint8)
+
+    # Add channel dimension: (1, H, W)
+    gray = gray[np.newaxis, :, :]
+    return gray
+
 
 
 def optimize_step(q_online: ConvDQNNet, q_target: ConvDQNNet, replay: ReplayBuffer,
@@ -348,16 +381,19 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     device = torch.device(device)
 
-    q_online = ConvDQNNet(n_actions).to(device)
-    q_target = ConvDQNNet(n_actions).to(device)
+    in_channels = 4
+    q_online = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
+    q_target = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
     q_target.load_state_dict(q_online.state_dict())
 
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
     # this stores the transitions so we can sample from them during learning
-    obs_shape = (3, 96, 96)  # after preprocessing, see next section
+    obs_shape = (in_channels, 96, 96)  # (4, 96, 96)
     replay = ReplayBuffer(capacity=BUFFER_CAPACITY, obs_shape=obs_shape)
+
+    frame_stack = FrameStack(k=in_channels)
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
@@ -377,7 +413,9 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     for episode in range(num_episodes):
         obs, info = env.reset()
-        state = preprocess_obs(obs)
+        frame = preprocess_obs(obs)  # (1, 96, 96)
+        state = frame_stack.reset(frame)  # (4, 96, 96)
+
         done = False
         episode_return = 0.0
         steps_in_episode = 0
@@ -395,7 +433,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             done = terminated or truncated
             episode_return += float(reward)
 
-            next_state = preprocess_obs(next_obs)
+            next_frame = preprocess_obs(next_obs)  # (1, 96, 96)
+            next_state = frame_stack.step(next_frame)  # (4, 96, 96)
 
             if steps_in_episode > SKIP_FRAMES_AT_START:
                 # skip first frames that are zoomed
