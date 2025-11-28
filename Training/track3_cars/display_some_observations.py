@@ -22,7 +22,7 @@ for ax, idx in zip(axes.flat, indices):
         frame_gray = np.dot(frame[..., :3], [1/3, 1/3, 1/3])  # Convert to grayscale
         ax.imshow(frame_gray, cmap="gray")
     else:
-        ax.imshow(frame)
+        ax.imshow(frame, interpolation="nearest")
     ax.set_title(f"obs[{idx}]")
     ax.axis("off")
 
@@ -31,5 +31,5 @@ if(grayscale):
     name = "car_random_observations_grayscale.png"
 else:
     name = "car_random_observations.png"
-plt.savefig(f"Training/track3_cars/{name}")
+#plt.savefig(f"Training/track3_cars/{name}")
 plt.show()

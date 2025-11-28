@@ -55,6 +55,10 @@ This saves observations from random policy to `Training/track3_cars/data/car_ran
 ````bash
  python3 Training/track3_cars/collect_observation.py 
 ````
+This saves observations from us playing (WASD or arrows) to `Training/track3_cars/data/car_human_data.npz` (numpy zip file).
+````bash
+ python3 Training/track3_cars/collect_human_observation.py 
+````
 This loads the saved observations and displays 4 of them.
 ````bash
 python3 Training/track3_cars/display_some_observations.py 
