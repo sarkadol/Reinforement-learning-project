@@ -50,3 +50,12 @@ python3 visualize_heatmap.py --track 1 --load_path Training/track2_policy_gradie
 ````bash
 python3 visualize_run.py --track 1 --load_path Training/track2_policy_gradients/agent --eps 10
 ````
+## Track 3
+This saves observations from random policy to `Training/track3_cars/data/car_random_data.npz` (numpy zip file).
+````bash
+ python3 Training/track3_cars/collect_observation.py 
+````
+This loads the saved observations and displays 4 of them.
+````bash
+python3 Training/track3_cars/display_some_observations.py 
+````
