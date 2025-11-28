@@ -34,6 +34,8 @@ EPS_MIN = 0.05  # Minimal value for epsilon
 EPS_DECAY = 0.99995  # Decay rate for exponential decay
 
 EPISODES = 10_000
+SKIP_FRAMES_AT_START = 50   # skip the zoom
+
 # --------------------------------------------------------------------------
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -378,9 +380,11 @@ def train(num_episodes: int = 500, device: str = "cpu"):
         state = preprocess_obs(obs)
         done = False
         episode_return = 0.0
+        steps_in_episode = 0
 
         while not done:
             global_step += 1
+            steps_in_episode += 1
 
             # state is numpy (3,96,96); convert to tensor for action selection
             state_tensor = torch.as_tensor(state, device=device, dtype=torch.float32)
@@ -393,14 +397,16 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
             next_state = preprocess_obs(next_obs)
 
-            # store transition in replay
-            replay.add(
-                state,
-                int(action),
-                float(reward),
-                next_state,
-                float(done),
-            )
+            if steps_in_episode > SKIP_FRAMES_AT_START:
+                # skip first frames that are zoomed
+                # store transition in replay
+                replay.add(
+                    state,
+                    int(action),
+                    float(reward),
+                    next_state,
+                    float(done),
+                )
 
             state = next_state
 
