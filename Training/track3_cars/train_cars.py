@@ -25,7 +25,7 @@ from matplotlib import pyplot as plt
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
 BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
-BUFFER_CAPACITY = 10_000  # When reach capacity, overwrite old data
+BUFFER_CAPACITY = 50_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
 LR = 5e-4  # Learning rate for the ADAM optimizer
@@ -33,7 +33,7 @@ EPSILON = 1  # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05  # Minimal value for epsilon
 EPS_DECAY = 0.99995  # Decay rate for exponential decay
 
-EPISODES = 2
+EPISODES = 10_000
 # --------------------------------------------------------------------------
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -104,9 +104,9 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
     returns_path = os.path.join(out_dir, f"dqn_{ts}_returns.csv")
     losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
 
-    np.savetxt(returns_path, np.array(returns), delimiter=",", header="episode_return", comments="")
+    np.savetxt(returns_path, np.array(episode_returns), delimiter=",", header="episode_return", comments="")
     if len(losses) > 0:
-        np.savetxt(losses_path, np.array(losses), delimiter=",", header="loss", comments="")
+        np.savetxt(losses_path, np.array(training_losses), delimiter=",", header="loss", comments="")
 
     logger.info(f"Saved training traces to {returns_path} and {losses_path}")
 
@@ -254,17 +254,18 @@ def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
     # sample u ~ U(0,1)
     u = np.random.rand()
 
-    if u < epsilon:  # return random action
-        chosen_action = np.random.randint(low=0, high=n_actions)  # random action in {0,1,2,3}
-        return chosen_action
-
-    else:  # return greedy action from q_net
+    if u < epsilon:
+        return np.random.randint(low=0, high=n_actions)
+    else:
         with torch.no_grad():
-            # ensure obs has a batch dimension: shape (1, obs_dim)
-            if observed_state.dim() == 1:
+            # observed_state: (3,96,96) -> add batch
+            if observed_state.dim() == 3:
                 obs_batch = observed_state.unsqueeze(0)
             else:
                 obs_batch = observed_state
+
+            # normalize to [0,1] like in optimize_step
+            obs_batch = obs_batch / 255.0
 
             q_values = q_net(obs_batch)
             chosen_action = q_values.argmax(dim=1).item()
@@ -341,7 +342,6 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     Train a DQN agent on CarRacing-v3 environment.
     """
     env = make_env()
-    obs_dim = env.observation_space.shape[0]
     n_actions = env.action_space.n  # 4 discrete actions
 
     device = torch.device(device)
@@ -405,6 +405,8 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             state = next_state
 
             if len(replay) >= BUFFER_TRESHOLD:
+                if len(replay)==BUFFER_TRESHOLD:
+                    logger.info("Collected enough observations, starting training")
                 loss = optimize_step(
                     q_online, q_target, replay, optimizer,
                     batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device
