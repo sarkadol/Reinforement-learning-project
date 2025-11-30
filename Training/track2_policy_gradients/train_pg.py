@@ -20,10 +20,14 @@ from torch.distributions import Categorical
 # --------------------------------------------------------------------------
 
 GAMMA = 0.99        # discount factor
+LAMBDA = 0.95       # GAE parameter
+EPS = 0.05          # EPS for clipping in PPO
 LR_POLICY = 1e-4          # learning rate for Policy network
-EPISODES = 10_000     # total number of training episodes
+EPISODES = 100     # total number of training episodes
 SEED = 42           # random seed (optional, can be changed)
 LR_VALUE = 1e-3     # learning rate for Value network
+MINIBATCH_SIZE = 32  # Size of the minibatch for one PPO epoch 
+EPOCHS = 10          # Number of epochs for one training loop of PPO
 
 # --------------------------------------------------------------------------
 # Logging and plotting
@@ -68,6 +72,7 @@ def plot_training(episode_returns, training_losses, policy_losses, value_losses,
                  label=f"Moving average ({window})")
     plt.xlabel("Episode")
     plt.ylabel("Return")
+    plt.title(f"LR: {LR_POLICY}, LRV: {LR_VALUE}")
     plt.legend()
     plt.grid(True)
     plt.tight_layout()
@@ -230,8 +235,27 @@ def select_action(policy_net: PolicyNet,
 
     # Log prob of that action
     log_prob = dist.log_prob(action)
+    
+    # Get entropy
+    entropy = dist.entropy()
 
-    return action.item(), log_prob.squeeze(0)
+    lp = log_prob.squeeze(0)
+
+    return action.item(), action, lp, entropy
+
+
+def get_log_probs_from_trajectory(states, actions, policy_net, device):# Get logits for each action from the network
+    log_probs = []
+    for i, state in enumerate(states[:-1]):
+        state = torch.as_tensor(states[i], dtype=torch.float32).to(device)
+        logits = policy_net(state.unsqueeze(0))
+
+        dist = Categorical(logits=logits)
+        action = actions[i]
+
+        log_probs.append(dist.log_prob(action))
+        
+    return log_probs
 
 
 def compute_returns(rewards: list[float],
@@ -263,8 +287,56 @@ def compute_returns(rewards: list[float],
     return torch.tensor(returns, dtype=torch.float32)
 
 
-def train(num_episodes: int = EPISODES,
-          device: str = "cpu"):
+def GAE(rewards, values, next_values, dones):
+    advantages = []
+    last_adv = 0
+
+    # Implementing GAE the recursive (incremental) way
+    for t in reversed(range(len(rewards))):
+        delta = rewards[t] + GAMMA * next_values[t] * (1 - dones[t]) - values[t]
+        advantages.append(delta + GAMMA * LAMBDA * last_adv * (1 - dones[t]))
+        last_adv = advantages[-1]
+
+    advantages.reverse()
+    return torch.stack(advantages)
+
+
+def sample_trajectory(env, device, policy_net: PolicyNet, value_net: ValueNet):
+    obs, _ = env.reset()
+    done = False
+
+    rewards = []    # All rewards from trajectory
+    actions = []    # All actions from trajectory
+    states = [obs]  # All states from trajectory
+    log_probs = []
+    values = []
+    entropy_sum = 0.0
+
+    while not done:
+        # interact with the environment until the episode is done
+        value = value_net(obs.to(device))
+        values.append(value)
+
+        # select action and see the result
+        action, action_tensor, log_prob, entropy = select_action(policy_net, obs.to(device))
+        
+        next_obs, reward, terminated, truncated, _ = env.step(int(action))
+        done = terminated or truncated
+        
+        states.append(next_obs)
+        actions.append(action_tensor)
+        rewards.append(reward)
+        log_probs.append(log_prob.detach())
+        
+        entropy_sum += entropy
+
+        obs = next_obs
+
+    return states, actions, rewards, log_probs, values, entropy_sum
+
+
+def train_episode(optimizer_policy, optimizer_value, env, 
+                  policy_net, value_net, device: str = "cpu"):
     """
     Train a policy-gradient agent on LunarLander-v3 using REINFORCE with
     a value baseline.
@@ -294,93 +366,58 @@ def train(num_episodes: int = EPISODES,
     η = value_net
     θ = policy_net
     """
-    env = make_env()
-    obs_dim = env.observation_space.shape[0]
-    n_actions = env.action_space.n      # 4 discrete actions
-
-    device = torch.device(device)
-
-    policy_net = PolicyNet(obs_dim=obs_dim, n_actions=n_actions).to(device)
-    value_net = ValueNet(obs_dim=obs_dim).to(device)
-
-    optimizer_policy = torch.optim.Adam(
-        policy_net.parameters(),
-        lr=LR_POLICY,
-    )
-    
-    optimizer_value = torch.optim.Adam(
-        value_net.parameters(),
-        lr=LR_VALUE,
-    )
-
-
-    training_losses = []
-    policy_training_losses = []
-    value_training_losses = []
     episode_returns = []
 
-    logger.info("Starting training...")
-    logger.info("---------------Parameters---------------")
-    logger.info(f"Learning rate policy net: {LR_POLICY}")
-    logger.info(f"Learning rate value net: {LR_VALUE}")
-    logger.info(f"Gamma: {GAMMA}")
-    logger.info(f"Device: {device}")
-    logger.info("---------------------------------------")
-
-    for episode in range(num_episodes):
-        obs, info = env.reset()
-        done = False
-
-        episode_rewards = []
-        log_probs = []
-        values = []
-
-        # 1) generate episode
-
-        while not done:
-            # interact with the environment until the episode is done
-            value = value_net(obs.to(device))
-            values.append(value)
-
-            # select action and see the result
-            action, log_prob = select_action(policy_net, obs.to(device))
-            next_obs, reward, terminated, truncated, info = env.step(int(action))
-            done = terminated or truncated
-
-            episode_rewards.append(reward)
-            log_probs.append(log_prob)
-
-            obs = next_obs
-        # episode finished
-
-        total_return = sum(episode_rewards)
+    batch = []
+    for _ in range(MINIBATCH_SIZE * EPOCHS):
+        # sample a trajectory from (old) policy
+        states, actions, rewards, log_probs, values, entropy_sum = sample_trajectory(env, device, policy_net, value_net)
+    
+        total_return = sum(rewards)
         episode_returns.append(total_return)
-        # 2) G
-        # t = T-1 down to 0
-        # G ← r_(t) + γ · G
-        G_t = compute_returns(episode_rewards, GAMMA).to(device)
-        # G_t = (G_t - G_t.mean()) / (G_t.std() + 1e-8)
-
-        # 3) compute losses and gradients
-        # η ← η + α_V · [ G − Vη(st)] · ∇ηVη(st);
-        # θ ← θ + α_π · γ^t · [G − V_η(s_t)] · ∇_θ log π_θ(a_t|s_t)
-
-        values_t = torch.stack(values).to(device).squeeze(-1)  # (T,)
-        log_probs_t = torch.stack(log_probs).to(device)  # (T,)
-
-        # 3) Advantages A_t = G_t - V(s_t)
-        advantages = G_t - values_t.detach()
-        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
-
-        # 4) Losses (sum over t == loop over t)
-        # discounts = GAMMA ** torch.arange(len(advantages), device=device)
-        # this is aready done in compute_returns, now we discount twice
-        policy_loss = -(log_probs_t * advantages).sum()
+        batch.append([states, actions, rewards, log_probs, values, entropy_sum])
+    
+    print("finished gathering batch of size ", MINIBATCH_SIZE * EPOCHS)
+    torch.autograd.set_detect_anomaly(True)
+    for epoch in range(EPOCHS):
+        all_policy_loss = []
+        all_value_loss = []
+            
+        minibatch = batch[epoch * 32 : (epoch + 1) * 32]
+        print("minibatchs, indiced ", epoch * 32 ,":" ,(epoch + 1) * 32, "of ", len(batch))
         
-        value_loss = torch.nn.functional.mse_loss(values_t, G_t)
-        loss = policy_loss + value_loss
+        for [states, actions, rewards, log_probs, values, entropy_sum] in minibatch:
+            values_cloned = [v.clone() for v in values]
+            
+            next_values = values_cloned[1:] + [torch.zeros_like(values_cloned[-1])]
+            next_values = torch.stack(next_values).squeeze(-1)
+            next_values = next_values.to(device)
+            
+            advantages = GAE(rewards, values_cloned, next_values, [False for _ in range(len(states))] + [True])
+            advantages = advantages.detach()
+            normalized_advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
+            G_t = compute_returns(rewards).to(device)
+        
+            values_t = torch.stack(values).to(device).squeeze(-1)  # (T,)
+            log_probs_t = torch.stack(log_probs).to(device)  # (T,)
+
+            new_log_probs_t = torch.stack(get_log_probs_from_trajectory(states, actions, policy_net, device)).to(device)
+            ratio = (new_log_probs_t - log_probs_t).exp()
+
+            clipped_ratio = torch.clamp(ratio, 1 - EPS, 1 + EPS)
+            
+            policy_loss = -torch.min(ratio * normalized_advantages, clipped_ratio * normalized_advantages).mean()
+                        
+            value_loss = torch.nn.functional.mse_loss(values_t, G_t.detach())
+            
+            all_policy_loss.append(policy_loss)
+            all_value_loss.append(value_loss)
+                    
         # 5) Gradient step
+        
+        policy_loss = torch.stack(all_policy_loss).mean()
+        value_loss = torch.stack(all_value_loss).mean()
 
         # Update policy network
         optimizer_policy.zero_grad()
@@ -400,29 +437,48 @@ def train(num_episodes: int = EPISODES,
             max_norm=0.5)
         optimizer_value.step()
 
-        training_losses.append(loss.item())
-        policy_training_losses.append(policy_loss.item())
-        value_training_losses.append(value_loss.item())
-        
-        
-        if (episode + 1) % 20 == 0:
-            with torch.no_grad():
-                print(f"Ep {episode+1} | Return {total_return:.1f} | "
-                    f"Adv mean {advantages.mean().item():.3f} std {advantages.std().item():.3f} | "
-                    f"Policy loss {policy_loss.item():.3f} | Value loss {value_loss.item():.3f}")
-            # print grad norms for policy
-            total_gnorm = 0.0
-            for p in policy_net.parameters():
-                if p.grad is not None:
-                    total_gnorm += p.grad.norm().item() ** 2
-            total_gnorm = total_gnorm ** 0.5
-            print(f"Policy grad norm: {total_gnorm:.3f}")
-            print("Value min/max:", values_t.min().item(), values_t.max().item())
+        # training_losses.append(loss.item())
+        # policy_training_losses.append(policy_loss.item())
+        # value_training_losses.append(value_loss.item())
+    
+    return episode_returns  #, training_losses, policy_training_losses, value_training_losses
 
-        ep_info = info.get("episode")
-        if ep_info is not None:
-            logger.info(f"Episode {episode + 1}/{num_episodes} finished, return= {ep_info['r']:.2f}")
 
+def train(num_episodes = EPISODES, device = "cpu"):
+    env = make_env()
+    obs_dim = env.observation_space.shape[0]
+    n_actions = env.action_space.n      # 4 discrete actions
+
+    device = torch.device(device)
+
+    policy_net = PolicyNet(obs_dim=obs_dim, n_actions=n_actions).to(device)
+    value_net = ValueNet(obs_dim=obs_dim).to(device)
+
+    optimizer_policy = torch.optim.Adam(
+        policy_net.parameters(),
+        lr=LR_POLICY,
+    )
+    
+    optimizer_value = torch.optim.Adam(
+        value_net.parameters(),
+        lr=LR_VALUE,
+    )
+
+    logger.info("Starting training...")
+    logger.info("---------------Parameters---------------")
+    logger.info(f"Learning rate policy net: {LR_POLICY}")
+    logger.info(f"Learning rate value net: {LR_VALUE}")
+    logger.info(f"Gamma: {GAMMA}")
+    logger.info(f"Device: {device}")
+    logger.info("---------------------------------------")
+    
+    all_returns = []
+    
+    for episode in range(num_episodes):
+        print("Episode ", episode, " start")
+        returns = train_episode(optimizer_policy, optimizer_value, env, policy_net, value_net)
+        all_returns += returns.copy()
+    
     env.close()
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -430,13 +486,19 @@ def train(num_episodes: int = EPISODES,
     os.makedirs(agent_dir, exist_ok=True)
     weights_path = os.path.join(agent_dir, "weights.pth")
     torch.save(policy_net.state_dict(), weights_path)
+    
+    weights_path = os.path.join(agent_dir, "weights_value.pth")
+    torch.save(value_net.state_dict(), weights_path)
 
     logger.info("Training finished.")
     logger.info(f"Model saved to {weights_path}")
-
-    return episode_returns, training_losses, policy_training_losses, value_training_losses
+    
+    return all_returns
 
 
 if __name__ == "__main__":
-    returns, losses, policy_losses, value_losses = train(num_episodes=EPISODES)
-    plot_training(returns, losses, policy_losses, value_losses)
+    # for lr in [5e-4, 1e-4, 5e-5, 1e-5]:
+    LR_VALUE = 5e-5
+    returns= train(num_episodes=EPISODES)
+    plot_training(returns, [], [], [])
+    
