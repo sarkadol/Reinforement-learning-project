@@ -3,7 +3,7 @@ Training script skeleton for a policy-gradient agent (REINFORCE with value basel
 on the LunarLander-v3 environment.
 """
 """
-Training script for a DQN agent on LunarLander-v3 environment.
+Training script for a DQN agent on CarRacing-v3 environment.
 Change the hyperparameters below.
 
 Run with activated venv:
@@ -11,7 +11,7 @@ python3 train_dqn.py
 
 """
 import gymnasium as gym
-from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics, ArrayConversion
+from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics
 import numpy as np
 import torch
 import torch.nn as nn
@@ -25,7 +25,7 @@ from matplotlib import pyplot as plt
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
 BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
-BUFFER_CAPACITY = 10_000  # When reach capacity, overwrite old data
+BUFFER_CAPACITY = 50_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
 LR = 5e-4  # Learning rate for the ADAM optimizer
@@ -33,7 +33,9 @@ EPSILON = 1  # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05  # Minimal value for epsilon
 EPS_DECAY = 0.99995  # Decay rate for exponential decay
 
-EPISODES = 2
+EPISODES = 10
+SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
+
 # --------------------------------------------------------------------------
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -104,9 +106,9 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
     returns_path = os.path.join(out_dir, f"dqn_{ts}_returns.csv")
     losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
 
-    np.savetxt(returns_path, np.array(returns), delimiter=",", header="episode_return", comments="")
-    if len(losses) > 0:
-        np.savetxt(losses_path, np.array(losses), delimiter=",", header="loss", comments="")
+    np.savetxt(returns_path, np.array(episode_returns), delimiter=",", header="episode_return", comments="")
+    if len(training_losses) > 0:
+        np.savetxt(losses_path, np.array(training_losses), delimiter=",", header="loss", comments="")
 
     logger.info(f"Saved training traces to {returns_path} and {losses_path}")
 
@@ -114,15 +116,15 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
 # ---------------------------------------------------------------------------
 
 class ConvDQNNet(nn.Module):
-    def __init__(self, n_actions: int):
+    def __init__(self, n_actions: int, in_channels: int = 4):
         super().__init__()
-        # input: (3, 96, 96)
+        # input: (in_channels, 96, 96)
         self.conv = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
+            nn.Conv2d(in_channels, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=4, stride=2),  # -> (64, 10, 10)
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),            # -> (64, 10, 10)
             nn.ReLU(),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1),  # -> (64, 8, 8)
+            nn.Conv2d(64, 64, kernel_size=3, stride=1),            # -> (64, 8, 8)
             nn.ReLU(),
         )
 
@@ -133,7 +135,6 @@ class ConvDQNNet(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x shape: (B, C, H, W)
         if isinstance(x, np.ndarray):
             x = torch.from_numpy(x).to(next(self.parameters()).device).float()
 
@@ -162,7 +163,7 @@ class ReplayBuffer:
         self.actions = np.zeros(capacity, dtype=np.int64)
         self.rewards = np.zeros(capacity, dtype=np.float32)
         self.next_states = np.zeros((capacity, *obs_shape), dtype=np.uint8)
-        self.dones = np.zeros(capacity)
+        self.dones = np.zeros(capacity,dtype=np.float32)
 
 
     def add(self, state, action, reward, next_state, done):
@@ -212,6 +213,28 @@ class ReplayBuffer:
         else:
             return self.position
 
+class FrameStack:
+    def __init__(self, k: int):
+        self.k = k
+        self.frames = None
+
+    def reset(self, frame: np.ndarray) -> np.ndarray:
+        """
+        frame: (1, H, W) grayscale
+        returns stacked state: (k, H, W)
+        """
+        self.frames = [frame for _ in range(self.k)]
+        return np.concatenate(self.frames, axis=0)
+
+    def step(self, frame: np.ndarray) -> np.ndarray:
+        """
+        frame: (1, H, W)
+        returns new stacked state: (k, H, W)
+        """
+        self.frames.pop(0)
+        self.frames.append(frame)
+        return np.concatenate(self.frames, axis=0)
+
 
 def make_env(seed: int | None = None):
     env = gym.make("CarRacing-v3", continuous=False, render_mode=None)
@@ -254,27 +277,40 @@ def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
     # sample u ~ U(0,1)
     u = np.random.rand()
 
-    if u < epsilon:  # return random action
-        chosen_action = np.random.randint(low=0, high=n_actions)  # random action in {0,1,2,3}
-        return chosen_action
-
-    else:  # return greedy action from q_net
+    if u < epsilon:
+        return np.random.randint(low=0, high=n_actions)
+    else:
         with torch.no_grad():
-            # ensure obs has a batch dimension: shape (1, obs_dim)
-            if observed_state.dim() == 1:
+            # observed_state: (3,96,96) -> add batch
+            if observed_state.dim() == 3:
                 obs_batch = observed_state.unsqueeze(0)
             else:
                 obs_batch = observed_state
+
+            # normalize to [0,1] like in optimize_step
+            obs_batch = obs_batch / 255.0
 
             q_values = q_net(obs_batch)
             chosen_action = q_values.argmax(dim=1).item()
         return chosen_action
 
 def preprocess_obs(obs: np.ndarray) -> np.ndarray:
-    # obs: (96, 96, 3), uint8
-    # Just rearrange to (C, H, W); keep uint8
-    obs = np.transpose(obs, (2, 0, 1))
-    return obs
+    """
+    obs: (96, 96, 3) uint8 RGB from env
+    return: (1, 96, 96) uint8 grayscale (no normalization yet)
+    """
+    # RGB -> grayscale using luminance weights
+    gray = np.dot(obs[..., :3], [0.299, 0.587, 0.114])  # (96, 96), float64
+    # gray = np.dot(obs[..., :3], [1/3,1/3,1/3])  # (96, 96), float64
+
+
+    # Clip & convert back to uint8
+    gray = np.clip(gray, 0, 255).astype(np.uint8)
+
+    # Add channel dimension: (1, H, W)
+    gray = gray[np.newaxis, :, :]
+    return gray
+
 
 
 def optimize_step(q_online: ConvDQNNet, q_target: ConvDQNNet, replay: ReplayBuffer,
@@ -341,21 +377,23 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     Train a DQN agent on CarRacing-v3 environment.
     """
     env = make_env()
-    obs_dim = env.observation_space.shape[0]
     n_actions = env.action_space.n  # 4 discrete actions
 
     device = torch.device(device)
 
-    q_online = ConvDQNNet(n_actions).to(device)
-    q_target = ConvDQNNet(n_actions).to(device)
+    in_channels = 4
+    q_online = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
+    q_target = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
     q_target.load_state_dict(q_online.state_dict())
 
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
     # this stores the transitions so we can sample from them during learning
-    obs_shape = (3, 96, 96)  # after preprocessing, see next section
+    obs_shape = (in_channels, 96, 96)  # (4, 96, 96)
     replay = ReplayBuffer(capacity=BUFFER_CAPACITY, obs_shape=obs_shape)
+
+    frame_stack = FrameStack(k=in_channels)
 
     global_step = 0
     epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
@@ -375,12 +413,16 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     for episode in range(num_episodes):
         obs, info = env.reset()
-        state = preprocess_obs(obs)
+        frame = preprocess_obs(obs)  # (1, 96, 96)
+        state = frame_stack.reset(frame)  # (4, 96, 96)
+
         done = False
         episode_return = 0.0
+        steps_in_episode = 0
 
         while not done:
             global_step += 1
+            steps_in_episode += 1
 
             # state is numpy (3,96,96); convert to tensor for action selection
             state_tensor = torch.as_tensor(state, device=device, dtype=torch.float32)
@@ -391,20 +433,25 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             done = terminated or truncated
             episode_return += float(reward)
 
-            next_state = preprocess_obs(next_obs)
+            next_frame = preprocess_obs(next_obs)  # (1, 96, 96)
+            next_state = frame_stack.step(next_frame)  # (4, 96, 96)
 
-            # store transition in replay
-            replay.add(
-                state,
-                int(action),
-                float(reward),
-                next_state,
-                float(done),
-            )
+            if steps_in_episode > SKIP_FRAMES_AT_START:
+                # skip first frames that are zoomed
+                # store transition in replay
+                replay.add(
+                    state,
+                    int(action),
+                    float(reward),
+                    next_state,
+                    float(done),
+                )
 
             state = next_state
 
             if len(replay) >= BUFFER_TRESHOLD:
+                if len(replay)==BUFFER_TRESHOLD:
+                    logger.info("Collected enough observations, starting training")
                 loss = optimize_step(
                     q_online, q_target, replay, optimizer,
                     batch_size=MINIBATCH_SIZE, gamma=GAMMA, device=device

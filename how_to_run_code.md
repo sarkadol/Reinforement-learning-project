@@ -63,3 +63,6 @@ This loads the saved observations and displays 4 of them.
 ````bash
 python3 Training/track3_cars/display_some_observations.py 
 ````
+````bash
+python3 Training/track3_cars/train_cars.py
+````
