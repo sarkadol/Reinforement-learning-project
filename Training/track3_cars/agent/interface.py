@@ -7,7 +7,7 @@ import torch.nn as nn
 # Team name (fill in whatever you want to submit under)
 # ---------------------------------------------------------------------
 
-TEAM_NAME = "Sarka_Diana"  # TODO: change to your actual team name
+TEAM_NAME = "Sarka_Diana"
 
 
 # ---------------------------------------------------------------------
