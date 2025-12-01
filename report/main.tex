@@ -1,0 +1,88 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath, amssymb, graphicx, url}
+\usepackage{subcaption} % in your preamble, if not already
+
+
+\title{PA230 Training Report}
+\author{Team Name: Sarka\_Diana \\ Team Members: Šárka Blaško (567774), Diana Valková (536608)}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+
+\iffalse
+Training Report: You also have to upload a PDF report to the file vault
+under Reports. Add the team name and UCO of all team members ˇ to
+the report. The report should walk us through what you have submitted to
+the Training vault. It should describe the algorithms you implemented for the
+tournament and explain your design choices.
+Do not include general explanations of Q-learning, policy gradients, or other
+standard methods—we are already familiar with those. Instead, focus on the
+specific components and mechanics you used, what worked and what didn’t, and
+how you arrived at your parameter settings. Be honest in your descriptions: if
+you selected a parameter by guessing, simply state that.
+The report does not need to be lengthy. Its main purpose is to persuade us
+that you actually understand your solutions, explain what you struggled with,
+and what have you learned.
+\fi
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Track 1: DQN (Off-Policy Learning)}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Track 2: Policy Gradient (REINFORCE + Baseline)}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+We struggled at first, as the learning was very noisy.
+After debugging the code logic, we found out that it was just a wrong choice of learning rates (which were quite random at first).
+Finally, we experimented and ended up with these learning rates %TODO
+
+
+
+
+\begin{figure}[htbp]
+    \centering
+
+    % Row 1
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track2/noisy_learning}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track2/noisy_heatmap}
+    \end{subfigure}
+
+    \medskip % space between row 1 and row 2
+
+    % Row 2
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track2/final_learning}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track2/final_heatmap}
+    \end{subfigure}
+
+    %\caption{Track 2: noisy and results}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Track 3: CarRacing-v3 (RL Only)}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Track 4: CarRacing-v3 with Behavioral Cloning}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\end{document}
