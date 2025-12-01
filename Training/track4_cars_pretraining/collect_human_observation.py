@@ -67,7 +67,8 @@ def observe_car_racing(episodes=1):
 
     data_dir = os.path.join(os.path.dirname(__file__), "data")
     os.makedirs(data_dir, exist_ok=True)
-    save_path = os.path.join(data_dir, "car_human_data_2.npz")
+    timestamp = int(time.time())
+    save_path = os.path.join(data_dir, f"car_human_data_{timestamp}.npz")
     np.savez(save_path,
         obs=np.array(obs_buffer),
         actions=np.array(act_buffer),

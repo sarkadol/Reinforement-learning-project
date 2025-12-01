@@ -74,9 +74,35 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     gray = gray[np.newaxis, :, :]
     return gray
 
-def build_bc_dataset(npz_path: str, k: int = 4):
+import glob
+
+def build_bc_dataset_from_dir(data_dir: str, k: int = 4):
+    all_states = []
+    all_actions = []
+
+    pattern = os.path.join(data_dir, "*.npz")
+    files = sorted(glob.glob(pattern))
+
+    if not files:
+        raise ValueError(f"No .npz files found in {data_dir}")
+
+    print("Using BC files:")
+    for f in files:
+        print("  ", f)
+        X, y = build_bc_dataset_single(f, k=k)
+        all_states.append(X)
+        all_actions.append(y)
+
+    X_all = np.concatenate(all_states, axis=0)
+    y_all = np.concatenate(all_actions, axis=0)
+
+    print(f"Total BC samples: {X_all.shape[0]}")
+    return X_all, y_all
+
+
+def build_bc_dataset_single(npz_path: str, k: int = 4):
     data = np.load(npz_path)
-    obs = data["obs"]          # (T, 96, 96, 3), uint8
+    obs = data["obs"]          # (T, 96, 96, 3)
     actions = data["actions"]  # (T,)
     dones = data["dones"]      # (T,)
 
@@ -88,26 +114,22 @@ def build_bc_dataset(npz_path: str, k: int = 4):
     current_initialized = False
 
     for t in range(len(obs)):
-        frame = preprocess_obs(obs[t])  # (1,96,96), uint8
+        frame = preprocess_obs(obs[t])  # (1,96,96)
 
         if not current_initialized:
-            # initialize stack with k copies of first frame
-            state = frame_stack.reset(frame)  # (k,96,96)
+            state = frame_stack.reset(frame)    # (k,96,96)
             current_initialized = True
         else:
-            state = frame_stack.step(frame)   # (k,96,96)
+            state = frame_stack.step(frame)     # (k,96,96)
 
-        # you can choose to skip the very first few frames if you want
-        # but behaviour cloning usually wants as much data as possible
         states.append(state)
         targets.append(actions[t])
 
         if dones[t]:
-            current_initialized = False   # next step will reset
+            current_initialized = False  # next step will reset the stack
 
-    X = np.stack(states).astype(np.uint8)      # (N, k, 96, 96)
-    y = np.array(targets, dtype=np.int64)      # (N,)
-
+    X = np.stack(states).astype(np.uint8)   # (N, k, 96, 96)
+    y = np.array(targets, dtype=np.int64)   # (N,)
     return X, y
 
 class CarBCDataset(Dataset):
@@ -124,12 +146,11 @@ class CarBCDataset(Dataset):
         a = torch.as_tensor(self.y[idx], dtype=torch.long)
         return s, a
 
-def make_dataloaders(npz_path, batch_size=64, val_split=0.1):
-    X, y = build_bc_dataset(npz_path, k=4)
+def make_dataloaders(data_dir, batch_size=64, val_split=0.1):
+    X, y = build_bc_dataset_from_dir(data_dir, k=4)
     N = X.shape[0]
     n_val = int(N * val_split)
 
-    # simple split: last n_val transitions as validation
     X_train, X_val = X[:-n_val], X[-n_val:]
     y_train, y_val = y[:-n_val], y[-n_val:]
 
@@ -138,8 +159,8 @@ def make_dataloaders(npz_path, batch_size=64, val_split=0.1):
 
     train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
     val_loader   = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
-
     return train_loader, val_loader
+
 
 def train_bc(npz_path: str,
              device: str = "cuda" if torch.cuda.is_available() else "cpu",
@@ -210,5 +231,5 @@ def train_bc(npz_path: str,
     print(f"Saved BC weights to {out_path}")
 
 if __name__ == "__main__":
-    npz_path = os.path.join(os.path.dirname(__file__), "data", "car_human_data_2.npz")
-    train_bc(npz_path)
+    data_dir = os.path.join(os.path.dirname(__file__), "data")
+    train_loader, val_loader = make_dataloaders(data_dir)

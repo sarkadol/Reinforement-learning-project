@@ -18,7 +18,7 @@ python3 exploration/watch_car.py
 python3 exploration/watch_landing.py
 ```
 
-## Training track 1
+## Track 1
 ````bash
 python3 Training/track1_dqn/train_dqn.py
 ````
@@ -51,18 +51,38 @@ python3 visualize_heatmap.py --track 1 --load_path Training/track2_policy_gradie
 python3 visualize_run.py --track 1 --load_path Training/track2_policy_gradients/agent --eps 10
 ````
 ## Track 3
-This saves observations from random policy to `Training/track3_cars/data/car_random_data.npz` (numpy zip file).
-````bash
- python3 Training/track3_cars/collect_observation.py 
-````
-This saves observations from us playing (WASD or arrows) to `Training/track3_cars/data/car_human_data.npz` (numpy zip file).
-````bash
- python3 Training/track3_cars/collect_human_observation.py 
-````
-This loads the saved observations and displays 4 of them.
 ````bash
 python3 Training/track3_cars/display_some_observations.py 
 ````
 ````bash
 python3 Training/track3_cars/train_cars.py
+````
+````bash
+python3 watch_trained_agent.py --track 2 --load_path Training/track3_cars/agent --render --fps 40
+````
+````bash
+python3 eval.py --track 2 --load_path Training/track3_cars/agent 
+````
+
+## Track 4
+This saves observations from random policy to `Training/track4_cars_pretraining/data/car_random_data.npz` (numpy zip file).
+````bash
+ python3 Training/track4_cars_pretraining/collect_observation.py 
+````
+This saves observations from us playing (WASD or arrows) to `Training/track4_cars_pretraining/data/car_human_data.npz` (numpy zip file).
+````bash
+ python3 Training/track4_cars_pretraining/collect_human_observation.py 
+````
+This loads the saved observations and displays 4 of them.
+````bash
+python3 Training/track4_cars_pretraining/display_some_observations.py 
+````
+````bash
+python3 Training/track4_cars_pretraining/train_cars_pretraining.py
+````
+````bash
+python3 watch_trained_agent.py --track 3 --load_path Training/track4_cars_pretraining/agent --render --fps 40
+````
+````bash
+python3 eval.py --track 3 --load_path Training/track4_cars_pretraining/agent 
 ````
