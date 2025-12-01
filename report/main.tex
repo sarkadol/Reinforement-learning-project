@@ -31,8 +31,20 @@ and what have you learned.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 1: DQN (Off-Policy Learning)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
+We were lucky. Just after we implemented the DQN algorithm, it worked quite well with values we had guessed for the hyperparameters.
+Even though the learning curve was quite noisy, it was safely above the 100 baseline, so we decided to move forward to next tracks.
+\begin{figure}[htbp]
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track1/final_learning}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track1/final_heatmap}
+    \end{subfigure}
+    %\caption{Track 2: noisy and results}
+\end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 2: Policy Gradient (REINFORCE + Baseline)}
@@ -55,7 +67,7 @@ Finally, we experimented and ended up with these learning rates %TODO
     \hfill
     \begin{subfigure}{0.45\textwidth}
         \centering
-        \includegraphics[width=\linewidth]{images/track2/noisy_heatmap}
+        \includegraphics[width=\linewidth]{images/track2/noisy_learning2}
     \end{subfigure}
 
     \medskip % space between row 1 and row 2
