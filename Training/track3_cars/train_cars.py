@@ -3,7 +3,7 @@ Training script skeleton for a policy-gradient agent (REINFORCE with value basel
 on the LunarLander-v3 environment.
 """
 """
-Training script for a DQN agent on LunarLander-v3 environment.
+Training script for a DQN agent on CarRacing-v3 environment.
 Change the hyperparameters below.
 
 Run with activated venv:
@@ -11,7 +11,7 @@ python3 train_dqn.py
 
 """
 import gymnasium as gym
-from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics, ArrayConversion
+from gymnasium.wrappers import TimeLimit, RecordEpisodeStatistics
 import numpy as np
 import torch
 import torch.nn as nn
@@ -33,7 +33,7 @@ EPSILON = 1  # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05  # Minimal value for epsilon
 EPS_DECAY = 0.99995  # Decay rate for exponential decay
 
-EPISODES = 1000
+EPISODES = 10
 SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
 
 # --------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
     losses_path = os.path.join(out_dir, f"dqn_{ts}_losses.csv")
 
     np.savetxt(returns_path, np.array(episode_returns), delimiter=",", header="episode_return", comments="")
-    if len(losses) > 0:
+    if len(training_losses) > 0:
         np.savetxt(losses_path, np.array(training_losses), delimiter=",", header="loss", comments="")
 
     logger.info(f"Saved training traces to {returns_path} and {losses_path}")
@@ -163,7 +163,7 @@ class ReplayBuffer:
         self.actions = np.zeros(capacity, dtype=np.int64)
         self.rewards = np.zeros(capacity, dtype=np.float32)
         self.next_states = np.zeros((capacity, *obs_shape), dtype=np.uint8)
-        self.dones = np.zeros(capacity)
+        self.dones = np.zeros(capacity,dtype=np.float32)
 
 
     def add(self, state, action, reward, next_state, done):
