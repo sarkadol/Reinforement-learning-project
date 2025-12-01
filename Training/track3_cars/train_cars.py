@@ -1,10 +1,5 @@
-"""
-Training script skeleton for a policy-gradient agent (REINFORCE with value baseline)
-on the LunarLander-v3 environment.
-"""
-"""
-Training script for a DQN agent on CarRacing-v3 environment.
-Change the hyperparameters below.
+""" Training script skeleton for a policy-gradient agent (REINFORCE with value baseline) on the LunarLander-v3 environment. """ """ Training script for a DQN agent 
+on CarRacing-v3 environment. Change the hyperparameters below.
 
 Run with activated venv:
 python3 train_dqn.py
@@ -24,16 +19,16 @@ from matplotlib import pyplot as plt
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
-BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
-BUFFER_CAPACITY = 50_000  # When reach capacity, overwrite old data
+BUFFER_TRESHOLD = 20_000  # Only start learning when we have enough data (steps)
+BUFFER_CAPACITY = 200_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
-LR = 5e-4  # Learning rate for the ADAM optimizer
+LR = 1e-4  # Learning rate for the ADAM optimizer
 EPSILON = 1  # Parameter for epsilon-greedy exploration
 EPS_MIN = 0.05  # Minimal value for epsilon
-EPS_DECAY = 0.99995  # Decay rate for exponential decay
+EPS_DECAY = 0.9995  # Decay rate for exponential decay
 
-EPISODES = 10
+EPISODES = 1_000
 SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
 
 # --------------------------------------------------------------------------
@@ -495,5 +490,5 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
 
 if __name__ == "__main__":
-    returns, losses = train(num_episodes=EPISODES)
+    returns, losses = train(num_episodes=EPISODES, device="cuda")
     plot_training(returns, losses)
