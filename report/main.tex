@@ -5,7 +5,7 @@
 
 
 \title{PA230 Training Report}
-\author{Team Name: Sarka\_Diana \\ Team Members: Šárka Blaško (567774), Diana Valková (536608)}
+\author{Team Name: Sarka\_Diana \\ Šárka Blaško (567774), Diana Valková (536608)}
 \date{\today}
 
 \begin{document}
@@ -53,7 +53,7 @@ We struggled at first, as the learning was very noisy.
 After debugging the code logic, we found out that it was just a wrong choice of learning rates (which were quite random at first).
 Finally, we experimented and ended up with these learning rates %TODO
 
-
+We also tried PPO...
 
 
 \begin{figure}[htbp]
@@ -89,12 +89,20 @@ Finally, we experimented and ended up with these learning rates %TODO
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 3: CarRacing-v3 (RL Only)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+We started by observing the input images. It was surprising that the observation is different from what we (as human players) see.
+After analyzing them, we decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving.
+Even though this omits the whole track view (frame 0), we decided to focus on actual driving without this zoom noise. Also, we were not sure, when the agent can start acting.
 
+\begin{figure}[htbp]
+        \includegraphics[width=\linewidth]{images/track3/observations}
+\end{figure}
+Since the observation includes only one image, we stacked 4 consecutive frames to give the agent some idea about the movement direction.
 
+For the rest, we basically copied our implementation from Track 1 (DQN) with convolutional network instead of MLP.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 4: CarRacing-v3 with Behavioral Cloning}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
+It was fun. We added script for collecting data from human players - us, and we played as good as we could.
 
 \end{document}

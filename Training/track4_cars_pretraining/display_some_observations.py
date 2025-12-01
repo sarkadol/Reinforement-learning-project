@@ -6,10 +6,10 @@ obs = data["obs"]
 grayscale = False
 
 N = obs.shape[0]
-indices = [30,40,50,100]
+indices = [0,10,30,50]
 print("Indices:", indices)
 
-fig, axes = plt.subplots(2, 2, figsize=(8, 8))
+fig, axes = plt.subplots(1, 4, figsize=( 16,5))
 
 for ax, idx in zip(axes.flat, indices):
     frame = obs[idx]
