@@ -1,12 +1,12 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-data = np.load("Training/track3_cars/data/car_expert_data.npz")
+data = np.load("Training/track3_cars/data/car_human_data.npz")
 obs = data["obs"]
 grayscale = False
 
 N = obs.shape[0]
-indices = [0, N // 3, 2 * N // 3, N - 1]
+indices = [30,40,50,100]
 print("Indices:", indices)
 
 fig, axes = plt.subplots(2, 2, figsize=(8, 8))

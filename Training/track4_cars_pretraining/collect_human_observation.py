@@ -56,7 +56,7 @@ def observe_car_racing(episodes=1):
         done = False
         while not done:
             action = get_human_action()
-            time.sleep(0.02)  # optional: small delay so it’s not *too* fast
+            time.sleep(0.05)  # optional: small delay so it’s not *too* fast
             obs_buffer.append(observation)
             act_buffer.append(action)
             observation, reward, terminated, truncated, info = env.step(action)
@@ -67,7 +67,7 @@ def observe_car_racing(episodes=1):
 
     data_dir = os.path.join(os.path.dirname(__file__), "data")
     os.makedirs(data_dir, exist_ok=True)
-    save_path = os.path.join(data_dir, "car_human_data_1.npz")
+    save_path = os.path.join(data_dir, "car_human_data_2.npz")
     np.savez(save_path,
         obs=np.array(obs_buffer),
         actions=np.array(act_buffer),
