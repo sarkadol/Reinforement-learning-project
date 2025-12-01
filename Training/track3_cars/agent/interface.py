@@ -21,47 +21,36 @@ TEAM_NAME = "Sarka_Diana"
 
 
 
-class PolicyNet(nn.Module):
-    """
-    Policy network: takes state as input, outputs action logits.
-    Use with torch.distributions.Categorical(logits=...).
-    """
-    def __init__(self, obs_dim: int, n_actions: int):
+class ConvDQNNet(nn.Module):
+    def __init__(self, n_actions: int, in_channels: int = 4):
         super().__init__()
-        self.input_layer = nn.Linear(obs_dim, 128)
-        self.hidden_layer1 = nn.ReLU()
-        self.hidden_layer2 = nn.Linear(128, 128)
-        self.hidden_layer3 = nn.ReLU()
-        self.output_layer = nn.Linear(128, n_actions)
+        # input: (in_channels, 96, 96)
+        self.conv = nn.Sequential(
+            nn.Conv2d(in_channels, 32, kernel_size=8, stride=4),   # -> (32, 23, 23)
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),            # -> (64, 10, 10)
+            nn.ReLU(),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1),            # -> (64, 8, 8)
+            nn.ReLU(),
+        )
+
+        self.fc = nn.Sequential(
+            nn.Linear(64 * 8 * 8, 512),
+            nn.ReLU(),
+            nn.Linear(512, n_actions),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass: returns logits over actions.
-        """
         if isinstance(x, np.ndarray):
             x = torch.from_numpy(x).to(next(self.parameters()).device).float()
-        elif x.dim() == 1:
+
+        if x.dim() == 3:  # (C, H, W) -> add batch
             x = x.unsqueeze(0)
 
-        x = self.input_layer(x)
-        x = self.hidden_layer1(x)
-        x = self.hidden_layer2(x)
-        x = self.hidden_layer3(x)
-        x = self.output_layer(x)  # logits
+        x = self.conv(x)
+        x = x.view(x.size(0), -1)
+        x = self.fc(x)
         return x
-
-    @torch.no_grad()
-    def act(self, observed_state: torch.Tensor) -> torch.Tensor:
-        """
-        Stochastic PG action: sample a_t ~ π(a|s)
-        """
-        logits = self.forward(observed_state)
-        dist = Categorical(logits=logits)
-        action = dist.sample()  # tensor scalar
-        return action
-
-    def save(self, path: str) -> None:
-        torch.save(self.state_dict(), path)
 
 
 class Policy:
@@ -86,8 +75,7 @@ class Policy:
         """
         lunar_action_count = 4
         lunar_obs_dim = 8
-        self.model = PolicyNet(obs_dim=lunar_obs_dim,
-                                n_actions=lunar_action_count)
+        self.model = ConvDQNNet(n_actions=lunar_action_count)
         self.model.load_state_dict(torch.load(model_path))
 
         # Set mode to eval (no gradient accumulation, etc.)
