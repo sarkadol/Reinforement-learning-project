@@ -23,17 +23,19 @@ python3 eval.py --track 1 --load_path Training/track2_policy_gradients/agent
 ```bash
 python3 visualization/lander_heatmap.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1
 python3 visualization/lander_heatmap.py --track 1 --load_path Training/track2_policy_gradients/odevzdany_agent
+python3 visualization/watch_trained_agent.py --track 0 --load_path Training/track2_policy_gradients/odevzdany_agent --render --fps 40
 ```
 # Car Racing
 ## Exploration
 ```bash
 python3 exploration/watch_car_heuristic.py
-python3 exploration/play_cars.py
+python3 -m gymnasium.envs.box2d.car_racing
 ```
 ## Train and evaluate
 ### Track 3
 ```bash
 python3 Training/track3_cars/train_cars.py
+python3 Training/track3_cars/train_cars_cropped.py
 python3 eval.py --track 2 --load_path Training/track3_cars/odevzdany_agent 
 ```
 ### Track 4
@@ -53,7 +55,9 @@ python3 eval.py --track 3 --load_path Training/track4_cars_pretraining/agent
 ```
 ## Visualizations
 ```bash
+python3 visualization/car_saliency.py   --load_path Training/track3_cars/odevzdany_agent   --frames 500   --device cpu
 python3 visualization/car_saliency.py   --load_path Training/track3_cars/agent_druhy_pokus   --frames 500   --device cpu
 python3 visualization/car_saliency.py   --load_path Training/track3_cars/agent_treti_pokus   --frames 500   --device cpu --thr 0.1
 python3 visualization/watch_trained_agent.py --track 3 --load_path Training/track4_cars_pretraining/agent --render --fps 40
+python3 visualization/watch_trained_agent.py --track 3 --load_path Training/track3_cars/odevzdany_agent --render --fps 40
 ```
