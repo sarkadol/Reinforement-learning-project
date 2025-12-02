@@ -87,9 +87,11 @@ We also tried PPO...
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 3: CarRacing-v3 (RL Only)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-We started by observing the input images. It was surprising that the observation is different from what we (as human players) see.
-After analyzing them, we decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving.
-Even though this omits the whole track view (frame 0), we decided to focus on actual driving without this zoom noise. Also, we were not sure, when the agent can start acting.
+We started by observing the input images (states). It was surprising that the observation is different from what we (as human players) see,
+it is quite blurry and rectangular, compared to displayed game window.
+We decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving.
+Even though this omits the whole track view (frame 0), we decided to focus on actual driving without this zoom noise.
+We also thought about cropping the lower part of the image, which contains score, but finally we kept it.
 
 \begin{figure}[htbp]
         \includegraphics[width=\linewidth]{images/track3/observations}
@@ -100,46 +102,69 @@ Therefore, we stacked \textbf{4 consecutive frames} instead of just 1 and used t
 Also, we used only \textbf{grayscale} images, because the 3 color channels took space in the replay buffer (RAM).
 It seems that even with the lack of color information the agent can learn to drive.
 
+\begin{figure}[htbp]
+        \includegraphics[width=\linewidth]{images/track3/architecture}
+\end{figure}
+
 For the training, we basically copied our implementation from Track 1 (DQN) with CNN instead of MLP.
-Here are our 3 attempts:
-1) First try was not that bad, we reached far beyond 300 points, but the learning was again noisy.
-However, after visualizing a saliency map, it can be seen that the agent focuses quite well.
+Below are the hyperparameters we used for 3 different attempts:
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{lccc}
+        \hline
+         & Attempt 1 & Attempt 2 & Attempt 3 \\
+        \hline
+        Learning rate & 1e-4 & 1e-4 & 5e-5 \\
+        Gamma & 0.99 & 0.99 & 0.98 \\
+        Epsilon (start / min / decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 \\
+        Polyak (averaging factor) & 0.005 & 0.008 & 0.008 \\
+        Replay buffer size (learning starts at) & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) \\
+        \hline
+    \end{tabular}
+\end{table}
+
+First attempt was not that bad, we reached far beyond 300 points, but the learning was noisy.
+However, after visualizing a saliency map, it can be seen that the agent focuses quite well on the road (similar to human focus).
 \begin{figure}[htbp]
     \centering
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.42\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/rewards1}
     \end{subfigure}
     \hfill
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.55\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus1}
     \end{subfigure}
 \end{figure}
 
-2) Second try was also very noisy, and even though it reached high rewards quickly, it was not stable.
+
+Second attempt was also very noisy, and even though it reached high rewards quickly, it was not stable.
 The saliency map shows that the agent focuses on the score and doesn't pay attention to the road.
 \begin{figure}[htbp]
     \centering
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.42\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/rewards2}
     \end{subfigure}
     \hfill
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.55\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus2}
     \end{subfigure}
 \end{figure}
-3) Third training was more stable and reached highest rewards.
+
+
+Third training was more stable and reached highest rewards, even though the focus was not that sharp
 \begin{figure}[htbp]
     \centering
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.42\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/rewards3}
     \end{subfigure}
     \hfill
-    \begin{subfigure}[c]{0.45\textwidth}
+    \begin{subfigure}[c]{0.55\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus3}
     \end{subfigure}
