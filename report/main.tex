@@ -96,10 +96,26 @@ Even though this omits the whole track view (frame 0), we decided to focus on ac
 \begin{figure}[htbp]
         \includegraphics[width=\linewidth]{images/track3/observations}
 \end{figure}
-Since the observation includes only one image, we stacked 4 consecutive frames to give the agent some idea about the movement direction.
+Since the observation includes only one image, we stacked 4 consecutive frames to give
+the agent some idea about the movement direction.
+
+Also, we used only grayscale images, because the 3 color channels took space in the replay buffer (RAM). It seems that even with the lack of color information the agent can learn to drive.
 
 For the rest, we basically copied our implementation from Track 1 (DQN) with convolutional network instead of MLP.
-
+First try was not that bad, we reached far beyond 300 points, but the learning was again noisy.
+However, after visualizing a saliency map, it can be seen that the agent focuses quite well.
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track3/noisy_rewards}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.45\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track3/odevzdany_agent_focus}
+    \end{subfigure}
+\end{figure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 4: CarRacing-v3 with Behavioral Cloning}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

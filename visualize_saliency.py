@@ -8,7 +8,7 @@ from Training.track3_cars.odevzdany_agent.interface import Policy, preprocess_ob
 from Training.track3_cars.train_cars import make_env  # uses same wrappers as in training
 
 
-def compute_saliency(policy: Policy, state_np: np.ndarray) -> np.ndarray:
+def compute_saliency(policy: Policy, state_np: np.ndarray, thr: float = 0.4) -> np.ndarray:
     """
     state_np: (4, 96, 96) uint8 stacked grayscale
     returns: (96, 96) saliency map normalized to [0,1]
@@ -43,6 +43,8 @@ def compute_saliency(policy: Policy, state_np: np.ndarray) -> np.ndarray:
     saliency -= saliency.min()
     if saliency.max() > 0:
         saliency /= saliency.max()
+
+    saliency[saliency < thr] = 0.0
 
     return saliency
 
@@ -102,7 +104,6 @@ def main(weights_path: str, num_frames: int = 20, device: str = "cuda"):
 
     plt.ioff()
     plt.show()
-    plt.savefig("saliency_visualization.png")
     env.close()
 
 
