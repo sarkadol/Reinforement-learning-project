@@ -58,8 +58,6 @@ We also tried PPO...
 
 \begin{figure}[htbp]
     \centering
-
-    % Row 1
     \begin{subfigure}{0.45\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track2/noisy_learning}
@@ -69,10 +67,11 @@ We also tried PPO...
         \centering
         \includegraphics[width=\linewidth]{images/track2/noisy_learning2}
     \end{subfigure}
+    %\caption{Track 2: noisy learning (pair)}
+\end{figure}
 
-    \medskip % space between row 1 and row 2
-
-    % Row 2
+\begin{figure}[htbp]
+    \centering
     \begin{subfigure}{0.45\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track2/final_learning}
@@ -82,8 +81,7 @@ We also tried PPO...
         \centering
         \includegraphics[width=\linewidth]{images/track2/final_heatmap}
     \end{subfigure}
-
-    %\caption{Track 2: noisy and results}
+    %\caption{Track 2: final results (pair)}
 \end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -96,22 +94,24 @@ Even though this omits the whole track view (frame 0), we decided to focus on ac
 \begin{figure}[htbp]
         \includegraphics[width=\linewidth]{images/track3/observations}
 \end{figure}
-Since the observation includes only one image, we stacked 4 consecutive frames to give
-the agent some idea about the movement direction.
+One observation includes only one frame, but for driving it is important to know the movement direction
+- and this information cannot be inferred from a single image.
+Therefore, we stacked 4 consecutive frames instead of just 1 and used them as input to the CNN.
 
-Also, we used only grayscale images, because the 3 color channels took space in the replay buffer (RAM). It seems that even with the lack of color information the agent can learn to drive.
+Also, we used only grayscale images, because the 3 color channels took space in the replay buffer (RAM).
+It seems that even with the lack of color information the agent can learn to drive.
 
-For the rest, we basically copied our implementation from Track 1 (DQN) with convolutional network instead of MLP.
+For the training, we basically copied our implementation from Track 1 (DQN) with CNN instead of MLP.
 First try was not that bad, we reached far beyond 300 points, but the learning was again noisy.
 However, after visualizing a saliency map, it can be seen that the agent focuses quite well.
 \begin{figure}[htbp]
     \centering
-    \begin{subfigure}{0.45\textwidth}
+    \begin{subfigure}[c]{0.45\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/noisy_rewards}
     \end{subfigure}
     \hfill
-    \begin{subfigure}{0.45\textwidth}
+    \begin{subfigure}[c]{0.45\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/odevzdany_agent_focus}
     \end{subfigure}
