@@ -283,6 +283,92 @@ def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
             chosen_action = q_values.argmax(dim=1).item()
         return chosen_action
 
+def compute_occlusion_map(
+    q_net: ConvDQNNet,
+    state: np.ndarray,
+    device: torch.device,
+    patch_h: int = 8,
+    patch_w: int = 8,
+    stride: int = 4,
+) -> np.ndarray:
+    """
+    Compute a simple occlusion sensitivity map.
+
+    state: (C, H, W) uint8, here (4, CROPPED_H, FULL_W)
+    returns: 2D heatmap of shape (n_rows, n_cols) with Q-drop values
+    """
+    assert state.ndim == 3, f"Expected (C,H,W), got {state.shape}"
+
+    C, H, W = state.shape
+
+    # Baseline Q for the *best* action
+    state_t = torch.as_tensor(state, device=device, dtype=torch.float32) / 255.0
+    state_t = state_t.unsqueeze(0)  # (1, C, H, W)
+
+    was_training = q_net.training
+    q_net.eval()
+    with torch.no_grad():
+        q_values = q_net(state_t)              # (1, n_actions)
+        baseline_q, _ = torch.max(q_values, dim=1)  # (1,)
+        baseline_q = baseline_q.item()
+
+    # Number of sliding positions
+    n_rows = (H - patch_h) // stride + 1
+    n_cols = (W - patch_w) // stride + 1
+    heatmap = np.zeros((n_rows, n_cols), dtype=np.float32)
+
+    # Slide patch
+    with torch.no_grad():
+        for i in range(n_rows):
+            y = i * stride
+            for j in range(n_cols):
+                x = j * stride
+
+                # Copy state and zero out patch
+                occluded = state.copy()
+                occluded[:, y:y+patch_h, x:x+patch_w] = 0
+
+                occluded_t = torch.as_tensor(occluded, device=device, dtype=torch.float32) / 255.0
+                occluded_t = occluded_t.unsqueeze(0)
+
+                q_occ = q_net(occluded_t)
+                q_occ_max, _ = torch.max(q_occ, dim=1)
+                q_occ_max = q_occ_max.item()
+
+                # Drop in Q-value
+                delta = baseline_q - q_occ_max
+                heatmap[i, j] = max(delta, 0.0)
+
+    if was_training:
+        q_net.train()
+
+    # Normalize for visualization (avoid division by 0)
+    if heatmap.max() > 0:
+        heatmap /= heatmap.max()
+
+    return heatmap
+
+
+def save_occlusion_plot(
+    heatmap: np.ndarray,
+    episode: int,
+    out_dir: str,
+):
+    """
+    Save a visualization of the occlusion heatmap.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+
+    plt.figure()
+    plt.imshow(heatmap, origin="lower", interpolation="bilinear")
+    plt.colorbar(label="Relative importance")
+    plt.title(f"Occlusion map - episode {episode}")
+    plt.tight_layout()
+
+    out_path = os.path.join(out_dir, f"occlusion_ep{episode:05d}.png")
+    plt.savefig(out_path)
+    plt.close()
+
 
 def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     """
@@ -450,6 +536,25 @@ def train(num_episodes: int = 500, device: str = "cpu"):
             logger.debug(f"full info: {info}")
         else:
             logger.info(f"Episode {episode + 1}/{num_episodes} finished.")
+
+        # Occasionally compute an occlusion map for the final state of the episode
+        if (episode + 1) % 50 == 0:
+            try:
+                # state is the last stacked state from this episode (4, CROPPED_H, FULL_W)
+                heatmap = compute_occlusion_map(
+                    q_net=q_online,
+                    state=state,
+                    device=device,
+                    patch_h=8,
+                    patch_w=8,
+                    stride=4,
+                )
+                occ_dir = os.path.join(script_dir, "plots", ts, "occlusion")
+                save_occlusion_plot(heatmap, episode + 1, occ_dir)
+                logger.info(f"Saved occlusion map for episode {episode + 1} to {occ_dir}")
+            except Exception as e:
+                logger.warning(f"Failed to compute occlusion map at episode {episode + 1}: {e}")
+
 
     env.close()
 
