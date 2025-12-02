@@ -1,8 +1,15 @@
-# visualize_lander.py
+# visualize_lander.py / lander_heatmap.py
+import sys
+from pathlib import Path
+
 import numpy as np
 import torch
 import matplotlib.pyplot as plt
-from pathlib import Path
+
+# --- add project root to sys.path so "Training" can be imported ---
+PROJECT_ROOT = Path(__file__).resolve().parents[1]  # one level up from /visualization
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.append(str(PROJECT_ROOT))
 
 from Training.track1_dqn.train_dqn import DQNNet, make_env  # reuse your code
 
@@ -23,12 +30,12 @@ def load_trained_agent(weights_path="odevzdany_agent1/weights.pth", device=DEVIC
 
 
 def plot_state_value_heatmap(q_net,
-                             x_range=(-1.5, 1.5),
+                             x_range=(-1, 1),
                              y_range=(0.0, 1.5),
                              grid_size=80,
                              device=DEVICE,
                              draw_pad=True,
-                             pad_half_width=0.2,
+                             pad_half_width=0.1,
                              pad_height=0.05
                              ):
     """

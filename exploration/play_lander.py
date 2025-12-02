@@ -19,8 +19,19 @@ keys_to_action = {
 
 env = gym.make("LunarLander-v3", render_mode="rgb_array")
 
+# This function is called every step
+def debug_callback(obs_t, obs_tp1, action, rew, terminated, truncated, info):
+    # obs_tp1 is the *new* observation after taking `action`
+    x = obs_tp1[0]
+    y = obs_tp1[1]
+    print(f"x = {x:.3f}, y = {y:.3f}, reward = {rew:.2f}")
+    # play() doesn't use the return value unless you plug it into PlayPlot,
+    # but it's safe to return something simple:
+    return [rew]
+
 play(
     env,
     keys_to_action=keys_to_action,
     fps=20,
+    callback=debug_callback,   # <-- here is where the prints come from
 )
