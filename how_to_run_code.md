@@ -86,3 +86,8 @@ python3 watch_trained_agent.py --track 3 --load_path Training/track4_cars_pretra
 ````bash
 python3 eval.py --track 3 --load_path Training/track4_cars_pretraining/agent 
 ````
+
+# Watch trained cars agent
+````bash
+python3 visualize_saliency.py   --weights Training/track3_cars/agent_druhy_pokus/weights.pth   --frames 500   --device cpu
+````
