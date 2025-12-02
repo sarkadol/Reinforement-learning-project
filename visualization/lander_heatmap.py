@@ -63,12 +63,12 @@ def plot_state_value_heatmap(q_net,
             # j is y-index; we flip so origin='lower' works as expected
             values[grid_size - 1 - j, i] = v
 
-    plt.figure()
+    plt.figure(figsize=(6, 4))
     extent = [x_range[0], x_range[1], y_range[0], y_range[1]]
     im = plt.imshow(values,
                     extent=extent,
                     origin='lower',
-                    aspect='auto')
+                    aspect='equal')
     plt.colorbar(im, label="V(s) = max_a Q(s,a)")
     plt.xlabel("x position")
     plt.ylabel("y position")
