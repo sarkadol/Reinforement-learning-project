@@ -19,7 +19,7 @@ from matplotlib import pyplot as plt
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
 POLYAK_AVG = 0.008
-BUFFER_TRESHOLD = 5_000  # Only start learning when we have enough data (steps)
+BUFFER_TRESHOLD = 20_000  # Only start learning when we have enough data (steps)
 BUFFER_CAPACITY = 200_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
