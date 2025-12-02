@@ -36,7 +36,8 @@ def plot_state_value_heatmap(q_net,
                              device=DEVICE,
                              draw_pad=True,
                              pad_half_width=0.1,
-                             pad_height=0.05
+                             pad_height=0.05,
+                             save_path=None
                              ):
     """
     Plot V(s) = max_a Q(s,a) as a function of (x, y),
@@ -91,6 +92,9 @@ def plot_state_value_heatmap(q_net,
             linewidth=1.5,
         )
 
+    if save_path is not None:
+        plt.savefig(save_path, dpi=200)
+
     plt.tight_layout()
     plt.show()
 
@@ -110,4 +114,9 @@ if __name__ == "__main__":
         weights_path = p / "weights.pth" if p.is_dir() else p
 
     q_net, env = load_trained_agent(weights_path=str(weights_path))
-    plot_state_value_heatmap(q_net)
+
+    agent_dir = Path(weights_path).parent
+    save_path = agent_dir / "lander_value_heatmap.png"
+
+    plot_state_value_heatmap(q_net, save_path=str(save_path))
+    print(f"Heatmap saved to: {save_path}")
