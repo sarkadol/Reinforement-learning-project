@@ -174,5 +174,5 @@ class Policy:
 
             q_values = self.net(x)          # (1, 5)
             action = int(q_values.argmax(dim=1).item())
-        print(f"Chosen action: {action}")
+        #print(f"Chosen action: {action}")
         return action
