@@ -3,15 +3,32 @@ Modified eval.py so we can watch the trained agent play visually.
 
 Run:
 python3 watch_trained_agent.py --track 0 --load_path Training/track1_dqn/odevzdany_agent1 --render --fps 40
-
 """
 import gymnasium as gym
 import importlib
 import argparse
 import numpy as np
 import time  # NEW
+import os
+import sys
+from pathlib import Path
 
 env_names = ["LunarLander-v3", "CarRacing-v3"]
+
+# ---------------------------------------------------------------------
+# Make project root importable so "Training.*" works from any subfolder
+# ---------------------------------------------------------------------
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR
+
+for candidate in [SCRIPT_DIR, *SCRIPT_DIR.parents]:
+    if (candidate / "Training").is_dir():
+        PROJECT_ROOT = candidate
+        break
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 
 class eval_wrapper(gym.Wrapper):
     """Gym style wrapper for evaluation."""
@@ -44,9 +61,11 @@ def run(track, load_path, n_eps, render=False, fps=60):
         render_mode=render_mode
     )
 
-    module_name = load_path.replace("/", ".")
-    module_name += ".interface"
+    # --------- dynamic import using normalized path ----------
+    norm_path = os.path.normpath(load_path)  # handle Windows / Linux separators
+    module_name = norm_path.replace(os.sep, ".") + ".interface"
     interface = importlib.import_module(module_name)
+    # ---------------------------------------------------------
 
     policy = interface.Policy()
     weights_path = load_path + "/weights.pth"
