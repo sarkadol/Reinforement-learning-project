@@ -34,15 +34,15 @@ python3 exploration/play_cars.py
 ### Track 3
 ```bash
 python3 Training/track3_cars/train_cars.py
-python3 eval.py --track 2 --load_path Training/track3_cars/agent 
+python3 eval.py --track 2 --load_path Training/track3_cars/odevzdany_agent 
 ```
 ### Track 4
 #### Collect data
 ```bash
 python3 Training/track4_cars_pretraining/collect_observation.py 
 python3 Training/track4_cars_pretraining/collect_human_observation.py 
-python3 Training/track4_cars_pretraining/collect_observation_from agent.py
-python3 Training/track3_cars/display_some_observations.py 
+python3 Training/track4_cars_pretraining/collect_observation_from_agent.py --weights Training/track3_cars/odevzdany_agent/weights.pth
+python3 Training/track4_cars_pretraining/display_some_observations.py 
 ```
 ```bash
 python3 Training/track4_cars_pretraining/train_cars_pretraining.py
