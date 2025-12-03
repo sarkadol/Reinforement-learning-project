@@ -83,7 +83,10 @@ def collect_observations_from_agent(
 
     # timestamped file name
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    filename = f"{output_name}_{timestamp}.npz"
+    out = Path(output_name)
+    base = out.stem  # 'car_agent_data' z 'car_agent_data.npz'
+    ext = out.suffix or ".npz"  # '.npz' pokud žádná přípona není
+    filename = f"{base}_{timestamp}{ext}"
     save_path = save_dir / filename
     # ----------------------------------------------------
 
