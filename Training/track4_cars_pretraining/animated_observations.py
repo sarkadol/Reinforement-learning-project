@@ -14,6 +14,15 @@ ACTION_MEANINGS = {
     4: "brake",
 }
 
+def infer_episodes_from_dones(dones: np.ndarray) -> np.ndarray:
+    """Turn a dones array into episode IDs 0,1,2,..."""
+    episodes = np.zeros_like(dones, dtype=np.int32)
+    ep_id = 0
+    for i, d in enumerate(dones):
+        episodes[i] = ep_id   # assign current episode
+        if d:                 # then advance for the *next* step
+            ep_id += 1
+    return episodes
 
 def load_data(path):
     data = np.load(path)
@@ -21,12 +30,18 @@ def load_data(path):
     actions = data["actions"]  # (N,)
     rewards = data["rewards"]  # (N,)
     dones = data["dones"]      # (N,)
-    return obs, actions, rewards, dones
+
+    if "episodes" in data.files:
+        episodes = data["episodes"]
+    else:
+        episodes = infer_episodes_from_dones(dones)
+
+    return obs, actions, rewards, dones,episodes
+
 
 
 def visualize_npz_animation(path: str, episode: int | None, fps: float):
-    obs, actions, rewards, dones = load_data(path)
-    episodes = np.cumsum(np.asarray(dones).astype(int))
+    obs, actions, rewards, dones,episodes = load_data(path)
 
     print(f"Loaded: {path}")
     print(f"Total steps: {len(obs)}")

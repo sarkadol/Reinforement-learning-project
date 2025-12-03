@@ -21,6 +21,17 @@ COLOR_HUMAN = "#1f77b4"   # default matplotlib blue
 COLOR_AGENT = "#ff7f0e"   # default matplotlib orange
 
 
+def infer_episodes_from_dones(dones: np.ndarray) -> np.ndarray:
+    """Turn a dones array into episode IDs 0,1,2,..."""
+    episodes = np.zeros_like(dones, dtype=np.int32)
+    ep_id = 0
+    for i, d in enumerate(dones):
+        episodes[i] = ep_id   # assign current episode
+        if d:                 # then advance for the *next* step
+            ep_id += 1
+    return episodes
+
+
 def compute_episode_stats(
     rewards: np.ndarray,
     episodes: np.ndarray,
@@ -75,8 +86,9 @@ def collect_stats_from_files(paths: List[Path]):
         if "episodes" in data.files:
             episodes = data["episodes"]
         else:
-            dones = np.asarray(data["dones"]).astype(int)
-            episodes = np.cumsum(dones)
+            # Human data: infer episodes from dones (correct off-by-one)
+            dones = np.asarray(data["dones"], dtype=bool)
+            episodes = infer_episodes_from_dones(dones)
 
         episode_ids, returns, lengths, last_rewards = compute_episode_stats(
             rewards, episodes
