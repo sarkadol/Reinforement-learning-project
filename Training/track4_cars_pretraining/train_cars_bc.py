@@ -4,7 +4,7 @@ import glob
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, ConcatDataset, WeightedRandomSampler
 import argparse
 import matplotlib.pyplot as plt
 
@@ -99,136 +99,102 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     return gray
 
 
-def build_bc_dataset_single(npz_path: str, k: int = 4):
-    """
-    Build BC dataset from a single NPZ file.
-
-    The file is expected to contain:
-      - obs: can be color or grayscale (see preprocess_obs)
-      - actions: (T,)
-      - dones: (T,)
-
-    Output:
-      X: (N, k, 96, 96) uint8
-      y: (N,) int64
-    """
-    data = np.load(npz_path)
-    obs = data["obs"]
-    actions = data["actions"]
-    dones = data["dones"]
-
-    frame_stack = FrameStack(k=k)
-
-    states = []
-    targets = []
-
-    current_initialized = False
-
-    for t in range(len(obs)):
-        frame = preprocess_obs(obs[t])  # (1,96,96) after conversion
-
-        if not current_initialized:
-            state = frame_stack.reset(frame)    # (k,96,96)
-            current_initialized = True
-        else:
-            state = frame_stack.step(frame)     # (k,96,96)
-
-        states.append(state)
-        targets.append(actions[t])
-
-        if dones[t]:
-            current_initialized = False  # next step will reset the stack
-
-    X = np.stack(states).astype(np.uint8)   # (N, k, 96, 96)
-    y = np.array(targets, dtype=np.int64)   # (N,)
-    return X, y
-
-
-def build_bc_dataset_from_dir(data_dir: str, k: int = 4):
-    """
-    Load all .npz from data_dir and build a flat BC dataset (states, actions).
-    """
-    all_states = []
-    all_actions = []
-
-    pattern = os.path.join(data_dir, "*.npz")
-    files = sorted(glob.glob(pattern))
-
-    if not files:
-        raise ValueError(f"No .npz files found in {data_dir}")
-
-    print(f"Using BC files from {data_dir}:")
-    for f in files:
-        print("  ", f)
-        X, y = build_bc_dataset_single(f, k=k)
-        all_states.append(X)
-        all_actions.append(y)
-
-    X_all = np.concatenate(all_states, axis=0)
-    y_all = np.concatenate(all_actions, axis=0)
-
-    print(f"  -> total BC samples: {X_all.shape[0]}")
-    return X_all, y_all
-
-
-def combine_human_agent_with_ratio(
-    X_h: np.ndarray,
-    y_h: np.ndarray,
-    X_a: np.ndarray,
-    y_a: np.ndarray,
-    human_ratio: float = 0.3,
-):
-    """
-    Oversample human samples so that in the final combined dataset
-    approximately human_ratio of samples are human.
-
-    Returns combined (X_all, y_all), shuffled.
-    """
-    assert 0.0 < human_ratio < 1.0, "human_ratio must be in (0,1)"
-
-    n_h = X_h.shape[0]
-    n_a = X_a.shape[0]
-
-    if n_h == 0 or n_a == 0:
-        # degenerate case, just concatenate
-        X_all = np.concatenate([X_h, X_a], axis=0)
-        y_all = np.concatenate([y_h, y_a], axis=0)
-    else:
-        # desired number of human samples given we keep all agent samples
-        desired_h = int(human_ratio / (1.0 - human_ratio) * n_a)
-
-        # sample indices from human set (with replacement if needed)
-        replace = desired_h > n_h
-        idx_h = np.random.choice(n_h, size=desired_h, replace=replace)
-
-        X_h_rep = X_h[idx_h]
-        y_h_rep = y_h[idx_h]
-
-        X_all = np.concatenate([X_h_rep, X_a], axis=0)
-        y_all = np.concatenate([y_h_rep, y_a], axis=0)
-
-    # shuffle combined dataset
-    perm = np.random.permutation(X_all.shape[0])
-    X_all = X_all[perm]
-    y_all = y_all[perm]
-    print(
-        f"Combined dataset: human_ratio~{human_ratio:.2f}, "
-        f"total={X_all.shape[0]}"
-    )
-    return X_all, y_all
-
-
 class CarBCDataset(Dataset):
-    def __init__(self, X, y):
-        self.X = X
-        self.y = y
+    """
+    Memory-efficient BC dataset.
+
+    - Uses np.load(..., mmap_mode='r') so obs/actions/dones stay on disk.
+    - Builds stacked (k,96,96) state on the fly in __getitem__ using:
+        - obs[t], obs[t-1], ..., respecting episode boundaries via dones.
+    - Deterministic train/val split using a hash of (file_idx, t).
+    """
+
+    def __init__(
+        self,
+        data_dir: str,
+        split: str = "train",
+        val_split: float = 0.1,
+        k: int = 4,
+        seed: int = 0,
+    ):
+        assert split in ("train", "val")
+        assert 0.0 < val_split < 1.0
+
+        self.data_dir = data_dir
+        self.split = split
+        self.val_split = val_split
+        self.k = k
+        self.seed = seed
+
+        pattern = os.path.join(data_dir, "*.npz")
+        self.files = sorted(glob.glob(pattern))
+        if not self.files:
+            raise ValueError(f"No .npz files found in {data_dir}")
+
+        print(f"Using BC files from {data_dir} for split={split}:")
+        for f in self.files:
+            print("  ", f)
+
+        # keep mmap'ed handles
+        self.file_handles = []
+        file_ids = []
+        steps = []
+
+        for file_idx, path in enumerate(self.files):
+            d = np.load(path, mmap_mode="r")
+            self.file_handles.append(d)
+
+            actions = d["actions"]
+            T = actions.shape[0]
+
+            for t in range(T):
+                # deterministic "random" split based on (file_idx, t)
+                key = file_idx * 1000003 + t * 9176 + seed
+                frac = (key % 10000) / 10000.0  # in [0,1)
+
+                is_val = frac < val_split
+                if (split == "val" and is_val) or (split == "train" and not is_val):
+                    file_ids.append(file_idx)
+                    steps.append(t)
+
+        self.file_ids = np.asarray(file_ids, dtype=np.int32)
+        self.steps = np.asarray(steps, dtype=np.int32)
+
+        print(
+            f"  -> {split} samples in {data_dir}: {self.steps.shape[0]} "
+            f"(val_split={val_split})"
+        )
 
     def __len__(self):
-        return self.X.shape[0]
+        return self.steps.shape[0]
 
     def __getitem__(self, idx):
-        s = torch.as_tensor(self.X[idx], dtype=torch.float32) / 255.0  # (4,96,96)
-        a = torch.as_tensor(self.y[idx], dtype=torch.long)
+        file_idx = int(self.file_ids[idx])
+        t = int(self.steps[idx])
+
+        d = self.file_handles[file_idx]
+        obs_arr = d["obs"]      # mmap'ed array
+        dones_arr = d["dones"]  # mmap'ed array of bools
+        actions_arr = d["actions"]
+
+        # find start of current episode by scanning backwards until previous done
+        t_start = t
+        while t_start > 0 and not bool(dones_arr[t_start - 1]):
+            t_start -= 1
+
+        # build k-frame stack, clamping before t_start (same as reset+fill)
+        frames = []
+        for i in range(self.k):
+            # indices from t-k+1 .. t
+            idx_frame = t - (self.k - 1 - i)
+            if idx_frame < t_start:
+                idx_frame = t_start
+            frame = preprocess_obs(obs_arr[idx_frame])
+            frames.append(frame)
+
+        state = np.concatenate(frames, axis=0)  # (k,96,96)
+        s = torch.as_tensor(state, dtype=torch.float32) / 255.0
+        a = torch.as_tensor(actions_arr[t], dtype=torch.long)
         return s, a
 
 
@@ -242,33 +208,104 @@ def make_dataloaders(
 ):
     """
     dataset_type: 'human', 'agent', or 'both'
-    human_ratio: used only for 'both' (fraction of samples that should be human)
+    human_ratio: used only for 'both' (fraction of samples that should be human in training)
     """
     if dataset_type == "human":
-        X, y = build_bc_dataset_from_dir(human_dir, k=4)
-    elif dataset_type == "agent":
-        X, y = build_bc_dataset_from_dir(agent_dir, k=4)
-    elif dataset_type == "both":
-        X_h, y_h = build_bc_dataset_from_dir(human_dir, k=4)
-        X_a, y_a = build_bc_dataset_from_dir(agent_dir, k=4)
-        X, y = combine_human_agent_with_ratio(X_h, y_h, X_a, y_a, human_ratio)
-    else:
-        raise ValueError(f"Unknown dataset_type: {dataset_type}")
+        train_ds = CarBCDataset(
+            data_dir=human_dir,
+            split="train",
+            val_split=val_split,
+            k=4,
+        )
+        val_ds = CarBCDataset(
+            data_dir=human_dir,
+            split="val",
+            val_split=val_split,
+            k=4,
+        )
 
-    N = X.shape[0]
-    n_val = int(N * val_split)
-    if n_val == 0:
-        raise ValueError("Validation split too small, got 0 samples.")
+        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
+        return train_loader, val_loader
 
-    X_train, X_val = X[:-n_val], X[-n_val:]
-    y_train, y_val = y[:-n_val], y[-n_val:]
+    if dataset_type == "agent":
+        train_ds = CarBCDataset(
+            data_dir=agent_dir,
+            split="train",
+            val_split=val_split,
+            k=4,
+        )
+        val_ds = CarBCDataset(
+            data_dir=agent_dir,
+            split="val",
+            val_split=val_split,
+            k=4,
+        )
 
-    train_ds = CarBCDataset(X_train, y_train)
-    val_ds = CarBCDataset(X_val, y_val)
+        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
+        return train_loader, val_loader
 
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
-    return train_loader, val_loader
+    if dataset_type == "both":
+        # separate human / agent train + val datasets
+        train_h = CarBCDataset(
+            data_dir=human_dir,
+            split="train",
+            val_split=val_split,
+            k=4,
+        )
+        train_a = CarBCDataset(
+            data_dir=agent_dir,
+            split="train",
+            val_split=val_split,
+            k=4,
+        )
+        val_h = CarBCDataset(
+            data_dir=human_dir,
+            split="val",
+            val_split=val_split,
+            k=4,
+        )
+        val_a = CarBCDataset(
+            data_dir=agent_dir,
+            split="val",
+            val_split=val_split,
+            k=4,
+        )
+
+        train_concat = ConcatDataset([train_h, train_a])
+        val_concat = ConcatDataset([val_h, val_a])
+
+        n_h = len(train_h)
+        n_a = len(train_a)
+        total = n_h + n_a
+
+        if total == 0:
+            raise ValueError("No samples for combined dataset 'both'.")
+
+        # weights so that expected sampling fraction is ~human_ratio
+        weights = np.empty(total, dtype=np.float32)
+        # avoid division by zero if some subset is empty
+        if n_h > 0:
+            weights[:n_h] = human_ratio / n_h
+        if n_a > 0:
+            weights[n_h:] = (1.0 - human_ratio) / n_a
+
+        sampler = WeightedRandomSampler(
+            weights=weights,
+            num_samples=total,
+            replacement=True,
+        )
+
+        train_loader = DataLoader(
+            train_concat, batch_size=batch_size, sampler=sampler
+        )
+        val_loader = DataLoader(
+            val_concat, batch_size=batch_size, shuffle=False
+        )
+        return train_loader, val_loader
+
+    raise ValueError(f"Unknown dataset_type: {dataset_type}")
 
 
 def train_bc_for_dataset(
@@ -307,7 +344,9 @@ def train_bc_for_dataset(
     epochs_no_improve = 0
 
     script_dir = os.path.dirname(__file__)
-    best_model_path = os.path.join(script_dir, f"bc_weights_{dataset_type}.pth")
+    weights_dir = os.path.join(script_dir, "behavior_cloned_agent")
+    os.makedirs(weights_dir, exist_ok=True)
+    best_model_path = os.path.join(weights_dir, f"bc_weights_{dataset_type}.pth")
 
     train_losses = []
     train_accuracies = []
@@ -390,7 +429,7 @@ def train_bc_for_dataset(
     plt.title(f"BC training curves ({dataset_type})")
     plt.grid(True)
     plt.legend()
-    plot_path = os.path.join(script_dir, f"bc_training_{dataset_type}.png")
+    plot_path = os.path.join(script_dir,"behavior_cloned_agent", f"bc_training_{dataset_type}.png")
     plt.savefig(plot_path, bbox_inches="tight")
     plt.close()
     print(f"[{dataset_type}] Saved training curves to {plot_path}")
