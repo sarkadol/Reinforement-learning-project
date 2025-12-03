@@ -64,20 +64,56 @@ class ConvDQNNet(nn.Module):
 
 def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     """
-    obs: (96, 96, 3) uint8 RGB from env
-    return: (1, 96, 96) uint8 grayscale (no normalization yet)
+    Convert various obs formats to a single-channel grayscale frame (1, H, W).
+
+    Supported input shapes:
+      - (H, W, 3)  : RGB color (human)  -> grayscale via (1/3, 1/3, 1/3)
+      - (H, W)     : grayscale
+      - (C, H, W)  : stacked grayscale (agent), use the last frame as current
+
+    Returns:
+      gray: (1, H, W) uint8
     """
-    gray = np.dot(obs[..., :3], [0.299, 0.587, 0.114])  # (96, 96), float64
-    gray = np.clip(gray, 0, 255).astype(np.uint8)
-    gray = gray[np.newaxis, :, :]
+    # RGB color: (H, W, 3)
+    if obs.ndim == 3 and obs.shape[-1] == 3:
+        # Equal weights: 1/3, 1/3, 1/3
+        gray = obs[..., :3].mean(axis=-1)
+
+    # Plain grayscale: (H, W)
+    elif obs.ndim == 2:
+        gray = obs
+
+    # Channels-first grayscale: (C, H, W) -> use the last channel as current frame
+    elif obs.ndim == 3:
+        # e.g. agent data: (4, 96, 96) or (1, 96, 96)
+        gray = obs[-1]
+
+    else:
+        raise ValueError(f"Unsupported obs shape {obs.shape}, expected "
+                         "(H,W,3) or (H,W) or (C,H,W).")
+
+    gray = np.clip(gray, 0, 255).astype(np.uint8)   # (H, W)
+    gray = gray[np.newaxis, :, :]                   # (1, H, W)
     return gray
 
 
 def build_bc_dataset_single(npz_path: str, k: int = 4):
+    """
+    Build BC dataset from a single NPZ file.
+
+    The file is expected to contain:
+      - obs: can be color or grayscale (see preprocess_obs)
+      - actions: (T,)
+      - dones: (T,)
+
+    Output:
+      X: (N, k, 96, 96) uint8
+      y: (N,) int64
+    """
     data = np.load(npz_path)
-    obs = data["obs"]          # (T, 96, 96, 3)
-    actions = data["actions"]  # (T,)
-    dones = data["dones"]      # (T,)
+    obs = data["obs"]
+    actions = data["actions"]
+    dones = data["dones"]
 
     frame_stack = FrameStack(k=k)
 
@@ -87,7 +123,7 @@ def build_bc_dataset_single(npz_path: str, k: int = 4):
     current_initialized = False
 
     for t in range(len(obs)):
-        frame = preprocess_obs(obs[t])  # (1,96,96)
+        frame = preprocess_obs(obs[t])  # (1,96,96) after conversion
 
         if not current_initialized:
             state = frame_stack.reset(frame)    # (k,96,96)
@@ -175,7 +211,6 @@ def combine_human_agent_with_ratio(
     y_all = y_all[perm]
     print(
         f"Combined dataset: human_ratio~{human_ratio:.2f}, "
-        f"final sizes human~{np.sum(y_all.shape[0] * human_ratio):.0f}, "
         f"total={X_all.shape[0]}"
     )
     return X_all, y_all
@@ -310,7 +345,7 @@ def train_bc_for_dataset(
               f"val acc {val_acc:.3f}")
 
     # save pretrained weights
-    out_name = f"bc_weights_{dataset_type}.pth"
+    out_name = f"bc_weights_{dataset_type}2.pth"
     out_path = os.path.join(os.path.dirname(__file__), out_name)
     torch.save(model.state_dict(), out_path)
     print(f"[{dataset_type}] Saved BC weights to {out_path}")
@@ -338,7 +373,7 @@ def main():
     script_dir = os.path.dirname(__file__)
     data_root = os.path.join(script_dir, "data", "preprocessed")
     human_dir = os.path.join(data_root, "human")
-    agent_dir = os.path.join(data_root, "agent")
+    agent_dir = os.path.join(data_root, "agent_mock")
 
     print(f"Human preprocessed dir: {human_dir}")
     print(f"Agent preprocessed dir: {agent_dir}")
