@@ -103,8 +103,10 @@ class CarBCDataset(Dataset):
     """
     Memory-efficient BC dataset.
 
-    - Uses np.load(..., mmap_mode='r') so obs/actions/dones stay on disk.
-    - Builds stacked (k,96,96) state on the fly in __getitem__.
+    - Keeps only paths + metadata in memory.
+    - Uses np.load(..., mmap_mode='r') inside __getitem__, so each worker
+      opens its own handle (no shared zipfile handles).
+    - Builds stacked (k,96,96) state on the fly.
     - Deterministic train/val split using a hash of (file_idx, t).
     - Precomputes episode start indices per step to avoid backward scans.
     """
@@ -135,17 +137,15 @@ class CarBCDataset(Dataset):
         for f in self.files:
             print("  ", f)
 
-        # mmap'ed handles + per-file episode start indices
-        self.file_handles = []
+        # Per-file episode start indices
         self.ep_start_for_step = []  # list of arrays, one per file
 
         file_ids = []
         steps = []
 
         for file_idx, path in enumerate(self.files):
-            d = np.load(path, mmap_mode="r")
-            self.file_handles.append(d)
-
+            # Load once (no mmap) to get actions + dones and compute metadata
+            d = np.load(path)
             actions = d["actions"]
             dones = d["dones"]
             T = actions.shape[0]
@@ -192,25 +192,29 @@ class CarBCDataset(Dataset):
         file_idx = int(self.file_ids[idx])
         t = int(self.steps[idx])
 
-        d = self.file_handles[file_idx]
-        obs_arr = d["obs"]      # mmap'ed array
-        actions_arr = d["actions"]
+        path = self.files[file_idx]
 
-        # episode start for this step (precomputed)
-        t_start = int(self.ep_start_for_step[file_idx][t])
+        # Each worker opens its own handle; mmap keeps obs on disk
+        with np.load(path, mmap_mode="r") as d:
+            obs_arr = d["obs"]
+            actions_arr = d["actions"]
 
-        # build k-frame stack, clamping before t_start
-        frames = []
-        for i in range(self.k):
-            idx_frame = t - (self.k - 1 - i)
-            if idx_frame < t_start:
-                idx_frame = t_start
-            frame = preprocess_obs(obs_arr[idx_frame])
-            frames.append(frame)
+            # episode start for this step (precomputed)
+            t_start = int(self.ep_start_for_step[file_idx][t])
 
-        state = np.concatenate(frames, axis=0)  # (k,96,96)
+            # build k-frame stack, clamping before t_start
+            frames = []
+            for i in range(self.k):
+                idx_frame = t - (self.k - 1 - i)
+                if idx_frame < t_start:
+                    idx_frame = t_start
+                frame = preprocess_obs(obs_arr[idx_frame])
+                frames.append(frame)
+
+            state = np.concatenate(frames, axis=0)  # (k,96,96)
+            a = torch.as_tensor(actions_arr[t], dtype=torch.long)
+
         s = torch.as_tensor(state, dtype=torch.float32) / 255.0
-        a = torch.as_tensor(actions_arr[t], dtype=torch.long)
         return s, a
 
 
