@@ -94,7 +94,7 @@ Even though this omits the whole track view (frame 0), we decided to focus on ac
 We also thought about cropping the lower part of the image, which contains score, but finally we kept it.
 
 \begin{figure}[htbp]
-        \includegraphics[width=\linewidth]{images/track3/observations}
+    \includegraphics[width=\linewidth]{images/track3/observations}
 \end{figure}
 One observation includes only one frame, but for driving it is important to know the movement direction
 - and this information cannot be inferred from a single image.
@@ -167,6 +167,26 @@ Third training was more stable and reached highest rewards, even though the focu
     \begin{subfigure}[c]{0.55\textwidth}
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus3}
+    \end{subfigure}
+\end{figure}
+
+
+For the fourth one we cropped the lower part of the image (score dashboard),
+so instead of 96x96 we had 96x83 input images.
+Our intention was to put away agent's distraction so it fully focuses on the road.
+It worked - indeed the attention (saliency map) is the best so far,
+but again the agent learned to drive on the edge of the road, and therefore the performance was weak.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}[c]{0.42\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track3/rewards4}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[c]{0.55\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track3/focus4}
     \end{subfigure}
 \end{figure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
