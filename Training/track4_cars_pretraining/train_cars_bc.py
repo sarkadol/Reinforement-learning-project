@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 import glob
 import numpy as np
@@ -5,6 +6,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 import argparse
+import matplotlib.pyplot as plt
 
 
 class FrameStack:
@@ -67,16 +69,15 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     Convert various obs formats to a single-channel grayscale frame (1, H, W).
 
     Supported input shapes:
-      - (H, W, 3)  : RGB color (human)  -> grayscale via (1/3, 1/3, 1/3)
+      - (H, W, 3)  : RGB color (human)  -> grayscale via equal weights (1/3, 1/3, 1/3)
       - (H, W)     : grayscale
-      - (C, H, W)  : stacked grayscale (agent), use the last frame as current
+      - (C, H, W)  : stacked grayscale (agent), use the last channel as current
 
     Returns:
       gray: (1, H, W) uint8
     """
     # RGB color: (H, W, 3)
     if obs.ndim == 3 and obs.shape[-1] == 3:
-        # Equal weights: 1/3, 1/3, 1/3
         gray = obs[..., :3].mean(axis=-1)
 
     # Plain grayscale: (H, W)
@@ -85,12 +86,13 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
 
     # Channels-first grayscale: (C, H, W) -> use the last channel as current frame
     elif obs.ndim == 3:
-        # e.g. agent data: (4, 96, 96) or (1, 96, 96)
         gray = obs[-1]
 
     else:
-        raise ValueError(f"Unsupported obs shape {obs.shape}, expected "
-                         "(H,W,3) or (H,W) or (C,H,W).")
+        raise ValueError(
+            f"Unsupported obs shape {obs.shape}, expected "
+            "(H,W,3) or (H,W) or (C,H,W)."
+        )
 
     gray = np.clip(gray, 0, 255).astype(np.uint8)   # (H, W)
     gray = gray[np.newaxis, :, :]                   # (1, H, W)
@@ -274,7 +276,8 @@ def train_bc_for_dataset(
     human_dir: str,
     agent_dir: str,
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
-    epochs: int = 5,
+    max_epochs: int = 30,
+    patience: int = 5,
     batch_size: int = 64,
     lr: float = 1e-4,
     human_ratio: float = 0.3,
@@ -299,7 +302,18 @@ def train_bc_for_dataset(
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
-    for epoch in range(epochs):
+    # Early stopping setup
+    best_val_acc = 0.0
+    epochs_no_improve = 0
+
+    script_dir = os.path.dirname(__file__)
+    best_model_path = os.path.join(script_dir, f"bc_weights_{dataset_type}.pth")
+
+    train_losses = []
+    train_accuracies = []
+    val_accuracies = []
+
+    for epoch in range(1, max_epochs + 1):
         model.train()
         total_loss = 0.0
         total_correct = 0
@@ -339,16 +353,49 @@ def train_bc_for_dataset(
 
         val_acc = val_correct / val_samples if val_samples > 0 else 0.0
 
-        print(f"[{dataset_type}] Epoch {epoch+1}/{epochs} | "
-              f"train loss {train_loss:.4f} | "
-              f"train acc {train_acc:.3f} | "
-              f"val acc {val_acc:.3f}")
+        train_losses.append(train_loss)
+        train_accuracies.append(train_acc)
+        val_accuracies.append(val_acc)
 
-    # save pretrained weights
-    out_name = f"bc_weights_{dataset_type}2.pth"
-    out_path = os.path.join(os.path.dirname(__file__), out_name)
-    torch.save(model.state_dict(), out_path)
-    print(f"[{dataset_type}] Saved BC weights to {out_path}")
+        print(
+            f"[{dataset_type}] Epoch {epoch}/{max_epochs} | "
+            f"train loss {train_loss:.4f} | "
+            f"train acc {train_acc:.3f} | "
+            f"val acc {val_acc:.3f}"
+        )
+
+        # Early stopping check (on val_acc)
+        if val_acc > best_val_acc + 1e-4:
+            best_val_acc = val_acc
+            epochs_no_improve = 0
+            torch.save(model.state_dict(), best_model_path)
+            print(f"[{dataset_type}] New best val acc {best_val_acc:.3f}, model saved.")
+        else:
+            epochs_no_improve += 1
+            if epochs_no_improve >= patience:
+                print(
+                    f"[{dataset_type}] Early stopping triggered "
+                    f"after {epoch} epochs (patience={patience})."
+                )
+                break
+
+    # Plot training curves
+    epochs_run = range(1, len(train_losses) + 1)
+    plt.figure()
+    plt.plot(epochs_run, train_losses, label="train_loss")
+    plt.plot(epochs_run, train_accuracies, label="train_acc")
+    plt.plot(epochs_run, val_accuracies, label="val_acc")
+    plt.xlabel("Epoch")
+    plt.ylabel("Value")
+    plt.title(f"BC training curves ({dataset_type})")
+    plt.grid(True)
+    plt.legend()
+    plot_path = os.path.join(script_dir, f"bc_training_{dataset_type}.png")
+    plt.savefig(plot_path, bbox_inches="tight")
+    plt.close()
+    print(f"[{dataset_type}] Saved training curves to {plot_path}")
+    print(f"[{dataset_type}] Best validation accuracy: {best_val_acc:.3f}")
+    print(f"[{dataset_type}] Best model saved to {best_model_path}")
 
 
 def main():
@@ -359,7 +406,18 @@ def main():
         default="all",
         help="Which dataset to train on (all = run human, agent, both).",
     )
-    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=30,
+        help="Maximum number of epochs (early stopping may stop earlier).",
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=5,
+        help="Epochs with no val improvement before early stopping.",
+    )
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
@@ -373,7 +431,7 @@ def main():
     script_dir = os.path.dirname(__file__)
     data_root = os.path.join(script_dir, "data", "preprocessed")
     human_dir = os.path.join(data_root, "human")
-    agent_dir = os.path.join(data_root, "agent_mock")
+    agent_dir = os.path.join(data_root, "agent")
 
     print(f"Human preprocessed dir: {human_dir}")
     print(f"Agent preprocessed dir: {agent_dir}")
@@ -388,7 +446,8 @@ def main():
             dataset_type=ds,
             human_dir=human_dir,
             agent_dir=agent_dir,
-            epochs=args.epochs,
+            max_epochs=args.epochs,
+            patience=args.patience,
             batch_size=args.batch_size,
             lr=args.lr,
             human_ratio=args.human_ratio,
