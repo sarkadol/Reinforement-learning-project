@@ -53,26 +53,22 @@ def visualize_npz_animation(path: str, episode: int | None, fps: float):
     fig, ax = plt.subplots()
     fig.canvas.manager.set_window_title("CarRacing data viewer (animation)")
 
-    # Initialize first frame
+    # initialize image
     first_idx = idxs[0]
-    first_frame_stack = obs[first_idx]
-    first_img = first_frame_stack[-1]  # last of stacked frames
-    im = ax.imshow(first_img, cmap="gray", vmin=0, vmax=255)
+    first_img = obs[first_idx]  # (96, 96, 3)
+    im = ax.imshow(first_img.astype(np.uint8))
     ax.axis("off")
 
-    delay = 1.0 / fps if fps > 0 else 0.01
 
+    delay = 1.0 / fps if fps > 0 else 0.01
     for step_i, idx in enumerate(idxs):
-        frame_stack = obs[idx]          # (4, H, W)
+        frame = obs[idx]  # (96, 96, 3)
         action = int(actions[idx])
         reward = float(rewards[idx])
         done = bool(dones[idx])
         ep = int(episodes[idx])
 
-        # Use last frame for display; change to frame_stack.mean(0) to see average
-        img = frame_stack[-1]
-
-        # Update image data
+        img = frame  # or: frame.mean(-1) for grayscale
         im.set_data(img)
 
         action_name = ACTION_MEANINGS.get(action, str(action))
