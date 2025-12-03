@@ -58,6 +58,7 @@ python3 eval.py --track 3 --load_path Training/track4_cars_pretraining/agent
 python3 visualization/car_saliency.py   --load_path Training/track3_cars/odevzdany_agent   --frames 500   --device cpu
 python3 visualization/car_saliency.py   --load_path Training/track3_cars/agent_druhy_pokus   --frames 500   --device cpu
 python3 visualization/car_saliency.py   --load_path Training/track3_cars/agent_treti_pokus   --frames 500   --device cpu --thr 0.1
+python3 visualization/car_saliency.py   --load_path Training/track3_cars/agent_cropped   --frames 500   --device cpu --thr 0.3
 python3 visualization/watch_trained_agent.py --track 3 --load_path Training/track4_cars_pretraining/agent --render --fps 40
 python3 visualization/watch_trained_agent.py --track 3 --load_path Training/track3_cars/odevzdany_agent --render --fps 40
 ```
