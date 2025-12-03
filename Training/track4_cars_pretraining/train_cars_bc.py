@@ -69,9 +69,9 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     Convert various obs formats to a single-channel grayscale frame (1, H, W).
 
     Supported input shapes:
-      - (H, W, 3)  : RGB color (human)  -> grayscale via equal weights (1/3, 1/3, 1/3)
+      - (H, W, 3)  : RGB color -> grayscale via equal weights (1/3, 1/3, 1/3)
       - (H, W)     : grayscale
-      - (C, H, W)  : stacked grayscale (agent), use the last channel as current
+      - (C, H, W)  : stacked grayscale, use the last channel as current
 
     Returns:
       gray: (1, H, W) uint8
@@ -104,9 +104,9 @@ class CarBCDataset(Dataset):
     Memory-efficient BC dataset.
 
     - Uses np.load(..., mmap_mode='r') so obs/actions/dones stay on disk.
-    - Builds stacked (k,96,96) state on the fly in __getitem__ using:
-        - obs[t], obs[t-1], ..., respecting episode boundaries via dones.
+    - Builds stacked (k,96,96) state on the fly in __getitem__.
     - Deterministic train/val split using a hash of (file_idx, t).
+    - Precomputes episode start indices per step to avoid backward scans.
     """
 
     def __init__(
@@ -135,8 +135,10 @@ class CarBCDataset(Dataset):
         for f in self.files:
             print("  ", f)
 
-        # keep mmap'ed handles
+        # mmap'ed handles + per-file episode start indices
         self.file_handles = []
+        self.ep_start_for_step = []  # list of arrays, one per file
+
         file_ids = []
         steps = []
 
@@ -145,10 +147,20 @@ class CarBCDataset(Dataset):
             self.file_handles.append(d)
 
             actions = d["actions"]
+            dones = d["dones"]
             T = actions.shape[0]
 
+            # Precompute episode start index for each step in this file
+            ep_start = np.empty(T, dtype=np.int32)
+            curr_start = 0
             for t in range(T):
-                # deterministic "random" split based on (file_idx, t)
+                if t == 0 or bool(dones[t - 1]):
+                    curr_start = t
+                ep_start[t] = curr_start
+            self.ep_start_for_step.append(ep_start)
+
+            # Deterministic split: decide train/val for each t
+            for t in range(T):
                 key = file_idx * 1000003 + t * 9176 + seed
                 frac = (key % 10000) / 10000.0  # in [0,1)
 
@@ -165,6 +177,14 @@ class CarBCDataset(Dataset):
             f"(val_split={val_split})"
         )
 
+        # Small sanity check: inspect first sample
+        if self.steps.shape[0] > 0:
+            s0, a0 = self.__getitem__(0)
+            print(
+                f"  [{split}] example state shape: {tuple(s0.shape)}, "
+                f"example action: {int(a0.item())}"
+            )
+
     def __len__(self):
         return self.steps.shape[0]
 
@@ -174,18 +194,14 @@ class CarBCDataset(Dataset):
 
         d = self.file_handles[file_idx]
         obs_arr = d["obs"]      # mmap'ed array
-        dones_arr = d["dones"]  # mmap'ed array of bools
         actions_arr = d["actions"]
 
-        # find start of current episode by scanning backwards until previous done
-        t_start = t
-        while t_start > 0 and not bool(dones_arr[t_start - 1]):
-            t_start -= 1
+        # episode start for this step (precomputed)
+        t_start = int(self.ep_start_for_step[file_idx][t])
 
-        # build k-frame stack, clamping before t_start (same as reset+fill)
+        # build k-frame stack, clamping before t_start
         frames = []
         for i in range(self.k):
-            # indices from t-k+1 .. t
             idx_frame = t - (self.k - 1 - i)
             if idx_frame < t_start:
                 idx_frame = t_start
@@ -205,6 +221,8 @@ def make_dataloaders(
     batch_size: int = 64,
     val_split: float = 0.1,
     human_ratio: float = 0.3,
+    num_workers: int = 2,
+    pin_memory: bool = False,
 ):
     """
     dataset_type: 'human', 'agent', or 'both'
@@ -224,8 +242,26 @@ def make_dataloaders(
             k=4,
         )
 
-        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
-        val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
+        train_loader = DataLoader(
+            train_ds,
+            batch_size=batch_size,
+            shuffle=True,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+        )
+        val_loader = DataLoader(
+            val_ds,
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+        )
+
+        print(
+            f"[human] DataLoaders ready: "
+            f"{len(train_ds)} train samples, {len(val_ds)} val samples, "
+            f"{len(train_loader)} train batches, {len(val_loader)} val batches."
+        )
         return train_loader, val_loader
 
     if dataset_type == "agent":
@@ -242,8 +278,26 @@ def make_dataloaders(
             k=4,
         )
 
-        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
-        val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
+        train_loader = DataLoader(
+            train_ds,
+            batch_size=batch_size,
+            shuffle=True,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+        )
+        val_loader = DataLoader(
+            val_ds,
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+        )
+
+        print(
+            f"[agent] DataLoaders ready: "
+            f"{len(train_ds)} train samples, {len(val_ds)} val samples, "
+            f"{len(train_loader)} train batches, {len(val_loader)} val batches."
+        )
         return train_loader, val_loader
 
     if dataset_type == "both":
@@ -285,11 +339,10 @@ def make_dataloaders(
 
         # weights so that expected sampling fraction is ~human_ratio
         weights = np.empty(total, dtype=np.float32)
-        # avoid division by zero if some subset is empty
         if n_h > 0:
-            weights[:n_h] = human_ratio / n_h
+            weights[:n_h] = human_ratio / max(n_h, 1)
         if n_a > 0:
-            weights[n_h:] = (1.0 - human_ratio) / n_a
+            weights[n_h:] = (1.0 - human_ratio) / max(n_a, 1)
 
         sampler = WeightedRandomSampler(
             weights=weights,
@@ -298,10 +351,25 @@ def make_dataloaders(
         )
 
         train_loader = DataLoader(
-            train_concat, batch_size=batch_size, sampler=sampler
+            train_concat,
+            batch_size=batch_size,
+            sampler=sampler,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
         )
         val_loader = DataLoader(
-            val_concat, batch_size=batch_size, shuffle=False
+            val_concat,
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+        )
+
+        print(
+            f"[both] DataLoaders ready: "
+            f"{len(train_concat)} train samples (h={n_h}, a={n_a}), "
+            f"{len(val_concat)} val samples, "
+            f"{len(train_loader)} train batches, {len(val_loader)} val batches."
         )
         return train_loader, val_loader
 
@@ -318,10 +386,13 @@ def train_bc_for_dataset(
     batch_size: int = 64,
     lr: float = 1e-4,
     human_ratio: float = 0.3,
+    num_workers: int = 2,
 ):
     print(f"\n=== Training BC on dataset: {dataset_type} ===")
 
     device = torch.device(device)
+    print(f"[{dataset_type}] Using device: {device}")
+    pin_memory = device.type == "cuda"
 
     train_loader, val_loader = make_dataloaders(
         dataset_type=dataset_type,
@@ -330,11 +401,14 @@ def train_bc_for_dataset(
         batch_size=batch_size,
         val_split=0.1,
         human_ratio=human_ratio,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
     )
 
     n_actions = 5  # CarRacing discrete actions
     in_channels = 4
     model = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
+    print(f"[{dataset_type}] Model initialized.")
 
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
@@ -353,12 +427,13 @@ def train_bc_for_dataset(
     val_accuracies = []
 
     for epoch in range(1, max_epochs + 1):
+        print(f"[{dataset_type}] Starting epoch {epoch}/{max_epochs}...")
         model.train()
         total_loss = 0.0
         total_correct = 0
         total_samples = 0
 
-        for states, actions in train_loader:
+        for batch_idx, (states, actions) in enumerate(train_loader):
             states = states.to(device)           # (B,4,96,96)
             actions = actions.to(device)         # (B,)
 
@@ -373,6 +448,13 @@ def train_bc_for_dataset(
             preds = logits.argmax(dim=1)
             total_correct += (preds == actions).sum().item()
             total_samples += states.size(0)
+
+            if (batch_idx + 1) % 100 == 0:
+                print(
+                    f"[{dataset_type}] Epoch {epoch}: "
+                    f"processed {total_samples} samples "
+                    f"(batch {batch_idx + 1}/{len(train_loader)})"
+                )
 
         train_loss = total_loss / total_samples
         train_acc = total_correct / total_samples
@@ -411,6 +493,10 @@ def train_bc_for_dataset(
             print(f"[{dataset_type}] New best val acc {best_val_acc:.3f}, model saved.")
         else:
             epochs_no_improve += 1
+            print(
+                f"[{dataset_type}] No improvement for {epochs_no_improve} epoch(s) "
+                f"(best {best_val_acc:.3f})."
+            )
             if epochs_no_improve >= patience:
                 print(
                     f"[{dataset_type}] Early stopping triggered "
@@ -429,7 +515,7 @@ def train_bc_for_dataset(
     plt.title(f"BC training curves ({dataset_type})")
     plt.grid(True)
     plt.legend()
-    plot_path = os.path.join(script_dir,"behavior_cloned_agent", f"bc_training_{dataset_type}.png")
+    plot_path = os.path.join(script_dir, "behavior_cloned_agent", f"bc_training_{dataset_type}.png")
     plt.savefig(plot_path, bbox_inches="tight")
     plt.close()
     print(f"[{dataset_type}] Saved training curves to {plot_path}")
@@ -465,6 +551,18 @@ def main():
         default=0.3,
         help="Target fraction of human samples when dataset='both'.",
     )
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=2,
+        help="DataLoader workers for parallel sample loading.",
+    )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default=None,
+        help="Override device, e.g. 'cpu' or 'cuda'. If None, auto-detect.",
+    )
     args = parser.parse_args()
 
     script_dir = os.path.dirname(__file__)
@@ -474,6 +572,10 @@ def main():
 
     print(f"Human preprocessed dir: {human_dir}")
     print(f"Agent preprocessed dir: {agent_dir}")
+
+    auto_device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = args.device if args.device is not None else auto_device
+    print(f"Requested device: {device} (auto-detected default: {auto_device})")
 
     if args.dataset == "all":
         datasets = ["human", "agent", "both"]
@@ -485,11 +587,13 @@ def main():
             dataset_type=ds,
             human_dir=human_dir,
             agent_dir=agent_dir,
+            device=device,
             max_epochs=args.epochs,
             patience=args.patience,
             batch_size=args.batch_size,
             lr=args.lr,
             human_ratio=args.human_ratio,
+            num_workers=args.num_workers,
         )
 
 
