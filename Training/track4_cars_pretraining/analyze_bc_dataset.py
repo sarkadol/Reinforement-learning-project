@@ -156,62 +156,136 @@ def make_plots(
     agent_ret: Optional[np.ndarray],
     agent_len: Optional[np.ndarray],
 ):
-    # Only 2 plots now: histogram of returns + boxplot of returns
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-    ax_hist, ax_box = axes
+    """
+    Create:
+      - fig_rewards: separate human/agent reward plots (hist + box each)
+      - fig_summary: total steps + finished/truncated matrix
+    """
+    # --------- Figure 1: separate reward plots ---------
+    fig_rewards, axes = plt.subplots(2, 2, figsize=(10, 8))
+    ax_h_hist, ax_h_box = axes[0]
+    ax_a_hist, ax_a_box = axes[1]
 
-    # 1) Histogram of returns
+    # Human rewards
     if human_ret is not None and len(human_ret) > 0:
-        ax_hist.hist(
+        ax_h_hist.hist(
             human_ret,
             bins=30,
-            alpha=0.6,
-            label="human",
+            alpha=0.8,
             edgecolor="black",
             color=COLOR_HUMAN,
         )
+        ax_h_hist.set_title("Human: episode returns (histogram)")
+        ax_h_hist.set_xlabel("Return")
+        ax_h_hist.set_ylabel("Count")
+
+        bp_h = ax_h_box.boxplot(
+            [human_ret],
+            labels=["human"],
+            showfliers=True,
+            patch_artist=True,
+        )
+        bp_h["boxes"][0].set_facecolor(COLOR_HUMAN)
+        bp_h["boxes"][0].set_edgecolor("black")
+        ax_h_box.set_title("Human: return distribution (boxplot)")
+        ax_h_box.set_ylabel("Return")
+    else:
+        ax_h_hist.set_visible(False)
+        ax_h_box.set_visible(False)
+
+    # Agent rewards
     if agent_ret is not None and len(agent_ret) > 0:
-        ax_hist.hist(
+        ax_a_hist.hist(
             agent_ret,
             bins=30,
-            alpha=0.6,
-            label="agent",
+            alpha=0.8,
             edgecolor="black",
             color=COLOR_AGENT,
         )
-    ax_hist.set_title("Episode returns")
-    ax_hist.set_xlabel("Return")
-    ax_hist.set_ylabel("Count")
-    ax_hist.legend()
+        ax_a_hist.set_title("Agent: episode returns (histogram)")
+        ax_a_hist.set_xlabel("Return")
+        ax_a_hist.set_ylabel("Count")
 
-    # 2) Boxplot of returns, colored like histograms
-    data = []
-    labels = []
-    colors = []
-    if human_ret is not None and len(human_ret) > 0:
-        data.append(human_ret)
-        labels.append("human")
-        colors.append(COLOR_HUMAN)
-    if agent_ret is not None and len(agent_ret) > 0:
-        data.append(agent_ret)
-        labels.append("agent")
-        colors.append(COLOR_AGENT)
-
-    if data:
-        bp = ax_box.boxplot(
-            data,
-            labels=labels,
+        bp_a = ax_a_box.boxplot(
+            [agent_ret],
+            labels=["agent"],
             showfliers=True,
-            patch_artist=True,  # allow filling boxes with color
+            patch_artist=True,
         )
-        for patch, c in zip(bp["boxes"], colors):
-            patch.set_facecolor(c)
-            patch.set_edgecolor("black")
+        bp_a["boxes"][0].set_facecolor(COLOR_AGENT)
+        bp_a["boxes"][0].set_edgecolor("black")
+        ax_a_box.set_title("Agent: return distribution (boxplot)")
+        ax_a_box.set_ylabel("Return")
+    else:
+        ax_a_hist.set_visible(False)
+        ax_a_box.set_visible(False)
 
-    ax_box.set_title("Return distribution (boxplot)")
-    ax_box.set_ylabel("Return")
+    fig_rewards.tight_layout()
 
-    plt.tight_layout()
+    # --------- Figure 2: total steps + finished/truncated matrix ---------
+    fig_summary, axes2 = plt.subplots(1, 2, figsize=(10, 4))
+    ax_steps, ax_mat = axes2
+
+    # (a) Bar chart – total number of observations (steps)
+    labels = []
+    values = []
+
+    if human_len is not None and len(human_len) > 0:
+        labels.append("human")
+        values.append(int(human_len.sum()))
+
+    if agent_len is not None and len(agent_len) > 0:
+        labels.append("agent")
+        values.append(int(agent_len.sum()))
+
+    if values:
+        x = np.arange(len(values))
+        ax_steps.bar(x, values)
+        ax_steps.set_xticks(x)
+        ax_steps.set_xticklabels(labels)
+        ax_steps.set_title("Total number of observations (steps)")
+        ax_steps.set_ylabel("Steps")
+    else:
+        ax_steps.set_visible(False)
+
+    # (b) Matrix human/agent vs finished/truncated
+    def finished_truncated_counts(lengths: Optional[np.ndarray]):
+        if lengths is None or len(lengths) == 0:
+            return 0, 0
+        finished = int(np.sum(lengths < 1000))
+        truncated = int(np.sum(lengths == 1000))
+        return finished, truncated
+
+    h_finished, h_trunc = finished_truncated_counts(human_len)
+    a_finished, a_trunc = finished_truncated_counts(agent_len)
+
+    # Rows: human, agent; Cols: finished, truncated
+    mat = np.array([[h_finished, h_trunc],
+                    [a_finished, a_trunc]], dtype=int)
+
+    im = ax_mat.imshow(mat, interpolation="nearest")
+    ax_mat.set_title("Episodes: finished vs truncated")
+    ax_mat.set_xticks([0, 1])
+    ax_mat.set_xticklabels(["finished (<1000)", "truncated (1000)"], rotation=30)
+    ax_mat.set_yticks([0, 1])
+    ax_mat.set_yticklabels(["human", "agent"])
+
+    # Annotate counts in each cell
+    for i in range(2):
+        for j in range(2):
+            ax_mat.text(
+                j,
+                i,
+                str(mat[i, j]),
+                ha="center",
+                va="center",
+                color="white" if mat[i, j] > 0 else "black",
+            )
+
+    fig_summary.colorbar(im, ax=ax_mat, fraction=0.046, pad=0.04)
+    fig_summary.tight_layout()
+
+    return fig_rewards, fig_summary
 
 
 def main():
@@ -230,11 +304,11 @@ def main():
     args = parser.parse_args()
 
     script_dir = Path(__file__).resolve().parent
-    data_root = Path(args.data_root) if args.data_root else script_dir / "data"
+    data_root = Path(args.data_root) if args.data_root else script_dir / "data" / "preprocessed"
     print(f"Data root: {data_root}")
 
-    human_paths = sorted(data_root.glob("car_human_data*.npz"))
-    agent_paths = sorted((data_root / "track3_cars-agent_treti_pokus").glob("*.npz"))
+    human_paths = sorted(data_root.glob("human/*"))
+    agent_paths = sorted((data_root / "agent").glob("*.npz"))
 
     print("\nHuman files:")
     for p in human_paths:
@@ -248,7 +322,7 @@ def main():
         human_ret, human_len, human_labels, human_last = collect_stats_from_files(human_paths)
         print_stats("HUMAN", human_ret, human_len)
         print_worst_episodes("HUMAN", human_ret, human_labels, "return", k=5)
-        print_worst_episodes("HUMAN", human_last, human_labels, "last_reward", k=30)
+        print_worst_episodes("HUMAN", human_last, human_labels, "last_reward", k=5)
 
     agent_ret = agent_len = agent_labels = agent_last = None
     if agent_paths:
@@ -257,15 +331,21 @@ def main():
         print_worst_episodes("AGENT", agent_ret, agent_labels, "return", k=5)
         print_worst_episodes("AGENT", agent_last, agent_labels, "last_reward", k=5)
 
-    make_plots(human_ret, human_len, agent_ret, agent_len)
+    fig_rewards, fig_summary = make_plots(human_ret, human_len, agent_ret, agent_len)
 
     if args.show:
         plt.show()
     else:
-        out_path = script_dir / "plots" / "bc_human_vs_agent.png"
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        plt.savefig(out_path, dpi=200)
-        print(f"\nSaved plot to {out_path}")
+        plots_dir = script_dir / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+
+        out_rewards = plots_dir / "bc_rewards_human_vs_agent.png"
+        out_summary = plots_dir / "bc_summary_human_vs_agent.png"
+
+        fig_rewards.savefig(out_rewards, dpi=200)
+        fig_summary.savefig(out_summary, dpi=200)
+
+        print(f"\nSaved plots to:\n  {out_rewards}\n  {out_summary}")
 
 
 if __name__ == "__main__":
