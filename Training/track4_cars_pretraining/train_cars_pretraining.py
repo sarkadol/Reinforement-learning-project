@@ -23,17 +23,17 @@ from matplotlib import pyplot as plt
 
 # Hyperparameters, constants
 # --------------------------------------------------------------------------
-POLYAK_AVG = 0.005
-BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
-BUFFER_CAPACITY = 50_000  # When reach capacity, overwrite old data
+POLYAK_AVG = 0.001
+BUFFER_TRESHOLD = 1_000  # Only start learning when we have enough data (steps)
+BUFFER_CAPACITY = 100_000  # When reach capacity, overwrite old data
 MINIBATCH_SIZE = 64  # Minibatch size for each gradient step
 GAMMA = 0.99  # Gamma parameter for target update
-LR = 5e-4  # Learning rate for the ADAM optimizer
-EPSILON = 1  # Parameter for epsilon-greedy exploration
-EPS_MIN = 0.05  # Minimal value for epsilon
-EPS_DECAY = 0.99995  # Decay rate for exponential decay
+LR = 1e-4  # Learning rate for the ADAM optimizer
+EPSILON = 0.1  # Parameter for epsilon-greedy exploration
+EPS_MIN = 0.01  # Minimal value for epsilon
+EPS_DECAY = 0.9999  # Decay rate for exponential decay
 
-EPISODES = 10
+EPISODES =300
 SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
 
 # --------------------------------------------------------------------------
@@ -42,7 +42,7 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 log_dir = os.path.join(script_dir, "logs")
 
 BC_AGENT_DIR = os.path.join(script_dir, "behavior_cloned_agent")
-BC_AGENT_WEIGHTS = os.path.join(BC_AGENT_DIR, "weights.pth")
+BC_AGENT_WEIGHTS = os.path.join(BC_AGENT_DIR, "bc_weights_human.pth")
 
 os.makedirs(log_dir, exist_ok=True)
 ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -516,5 +516,5 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
 
 if __name__ == "__main__":
-    returns, losses = train(num_episodes=EPISODES, device="cpu")
+    returns, losses = train(num_episodes=EPISODES, device="cuda")
     plot_training(returns, losses)
