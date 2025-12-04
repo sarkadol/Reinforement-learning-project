@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """
-Record a GIF of a trained agent playing an episode.
+Record an MP4 video of a trained agent playing one episode.
 
-- GIF is saved in the same folder as weights.pth
-- Observations for the agent are preprocessed (e.g. 96x96)
-- Frames for the GIF are full-resolution from env.render()
-
-Usage example:
-
-python3 record_agent_gif.py \
+Usage:
+python3 record_agent_video.py \
     --track 2 \
     --load_path Training/track3_dqn/odevzdany_agent1 \
-    --gif_name car_racing_run.gif \
+    --video_name car_track3.mp4 \
     --fps 30 \
     --max_frames 1500
 """
@@ -44,7 +39,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
-class eval_wrapper(gym.Wrapper):
+class EvalWrapper(gym.Wrapper):
     """Gym style wrapper for evaluation and rendering."""
     def __init__(self, env):
         super().__init__(env)
@@ -52,7 +47,6 @@ class eval_wrapper(gym.Wrapper):
         self.ep_rew = 0.0
 
     def reset(self, **kwargs):
-        # start a new episode, store previous return if any
         self.ep_rews.append(self.ep_rew)
         self.ep_rew = 0.0
         return self.env.reset(**kwargs)
@@ -63,77 +57,107 @@ class eval_wrapper(gym.Wrapper):
         return obs, reward, done, truncated, info
 
     def render(self):
-        # with render_mode="rgb_array", this returns an RGB numpy array
-        return self.env.render()
+        return self.env.render()  # rgb_array
 
 
-def record_gif(track, load_path, gif_name, fps=30.0, max_frames=1500, seed=42):
-    """
-    Run one episode and record frames into a GIF.
-
-    - GIF will be stored as: <load_path>/<gif_name>
-    """
-
+def record_video(track, load_path, video_name, fps=30, max_frames=1500, seed=42):
     render_mode = "rgb_array"
 
+    # Base env
     env = gym.make(
         env_names[track // 2],
         continuous=False,
         render_mode=render_mode,
     )
 
-    # dynamic import of interface
+    # Import interface module
     norm_path = os.path.normpath(load_path)
     module_name = norm_path.replace(os.sep, ".") + ".interface"
     interface = importlib.import_module(module_name)
 
+    # Load policy
     policy = interface.Policy()
     weights_path = os.path.join(load_path, "weights.pth")
     policy.load(weights_path)
 
     env.reset(seed=seed)
-    eval_env = eval_wrapper(env)
+    eval_env = EvalWrapper(env)
     env = interface.EnvironmentWrapper(eval_env)
 
-    frames = []
-
+    # Run one episode and stream frames into a video writer
     obs, info = env.reset()
     done = False
     truncated = False
 
-    frame = eval_env.render()
-    if frame is not None:
-        frames.append(np.asarray(frame))
+    # First frame (to get shape)
+    first_frame = eval_env.render()
+    if first_frame is None:
+        raise RuntimeError("render() returned None; check render_mode='rgb_array'.")
 
-    while not (done or truncated) and len(frames) < max_frames:
-        action = policy.act(obs)
-        obs, reward, done, truncated, info = env.step(action)
+    frame = np.asarray(first_frame)
+    if frame.dtype != np.uint8:
+        frame = np.clip(frame, 0, 255).astype(np.uint8)
 
-        frame = eval_env.render()
-        if frame is not None:
-            frames.append(np.asarray(frame))
+    # Prepare output path (same folder as weights)
+    load_path = Path(load_path)
+    load_path.mkdir(parents=True, exist_ok=True)
+    video_path = load_path / video_name
 
+    # Open video writer
+    writer = imageio.get_writer(
+        video_path,
+        fps=fps,
+        codec="libx264",  # needs imageio-ffmpeg
+        quality=8,
+    )
+
+    # Run one or more episodes and stream frames into a video writer
+    num_episodes = 5 if env_names[track // 2] == "LunarLander-v3" else 1
+
+    total_frames = 0
+    try:
+        for ep in range(num_episodes):
+            obs, info = env.reset()
+            done = False
+            truncated = False
+
+            # First frame for this episode
+            first_frame = eval_env.render()
+            if first_frame is None:
+                raise RuntimeError("render() returned None; check render_mode='rgb_array'.")
+
+            frame = np.asarray(first_frame)
+            if frame.dtype != np.uint8:
+                frame = np.clip(frame, 0, 255).astype(np.uint8)
+
+            writer.append_data(frame)
+            total_frames += 1
+
+            while not (done or truncated) and total_frames < max_frames:
+                action = policy.act(obs)
+                obs, reward, done, truncated, info = env.step(action)
+
+                frame = eval_env.render()
+                if frame is None:
+                    break
+
+                frame = np.asarray(frame)
+                if frame.dtype != np.uint8:
+                    frame = np.clip(frame, 0, 255).astype(np.uint8)
+
+                writer.append_data(frame)
+                total_frames += 1
+
+            if total_frames >= max_frames:
+                break
+    finally:
+        writer.close()
+
+    # Clean up dummy 0.0 return
     if eval_env.ep_rews and eval_env.ep_rews[0] == 0.0:
         eval_env.ep_rews = eval_env.ep_rews[1:]
 
-    if not frames:
-        raise RuntimeError("No frames captured; check render_mode and environment.")
-
-    frames_uint8 = []
-    for f in frames:
-        if f.dtype != np.uint8:
-            f = np.clip(f, 0, 255).astype(np.uint8)
-        frames_uint8.append(f)
-
-    # === HERE: save next to weights ===
-    load_path = Path(load_path)
-    load_path.mkdir(parents=True, exist_ok=True)
-    gif_path = load_path / gif_name
-
-    duration = 1.0 / fps if fps > 0 else 1.0 / 30.0
-    imageio.mimsave(gif_path, frames_uint8, duration=1/10000)
-
-    print(f"Saved GIF with {len(frames_uint8)} frames to: {gif_path}")
+    print(f"Saved video with up to {max_frames} frames to: {video_path}")
     print(f"Episode return: {eval_env.ep_rews[-1] if eval_env.ep_rews else 'unknown'}")
 
 
@@ -149,25 +173,25 @@ if __name__ == "__main__":
         "--load_path",
         type=str,
         required=True,
-        help="Path to the submission folder (with interface.py and weights.pth)",
+        help="Path to submission folder (with interface.py and weights.pth)",
     )
     parser.add_argument(
-        "--gif_name",
+        "--video_name",
         type=str,
-        default="agent_run.gif",
-        help="GIF file name (will be saved in load_path)",
+        default="agent_run.mp4",
+        help="Video file name (will be saved in load_path)",
     )
     parser.add_argument(
         "--fps",
-        type=float,
-        default=30.0,
-        help="Playback FPS for the GIF (controls animation speed)",
+        type=int,
+        default=30,
+        help="Target FPS for the video",
     )
     parser.add_argument(
         "--max_frames",
         type=int,
         default=1500,
-        help="Safety limit on frames to avoid huge GIFs",
+        help="Maximum number of frames to record",
     )
     parser.add_argument(
         "--seed",
@@ -178,10 +202,10 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    record_gif(
+    record_video(
         track=args.track,
         load_path=args.load_path,
-        gif_name=args.gif_name,
+        video_name=args.video_name,
         fps=args.fps,
         max_frames=args.max_frames,
         seed=args.seed,
