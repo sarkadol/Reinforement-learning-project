@@ -119,9 +119,9 @@ Below are the hyperparameters we used for 3 different attempts:
         \hline
         Learning rate & 1e-4 & 1e-4 & 5e-5 & 5e-5 \\
         Gamma & 0.99 & 0.99 & 0.98 & 0.98 \\
-        Epsilon (start / min / decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.9995 \\
-        Polyak (averaging factor) & 0.005 & 0.008 & 0.008 & 0.008 \\
-        Replay buffer size (learning starts at) & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) & 500 000 (50 000) \\
+        Epsilon (start/min/decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.9995 \\
+        Polyak averaging & 0.005 & 0.008 & 0.008 & 0.008 \\
+        Replay buffer size & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) & 500 000 (50 000) \\
         Input image size & 96x96 & 96x96 & 96x96 & 96x83 (cropped) \\
         \hline
     \end{tabular}
@@ -199,9 +199,8 @@ but again the agent learned to drive on the edge of the road, and the performanc
 \section{Track 4: CarRacing-v3 with Behavioral Cloning}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 It was fun. We added script for collecting data from human players - us, and we played as good as we could.
-
 Firstly, we found out that it our best agent trained purely with DQN was not much worse than us.
-We were able to reach around 800-900 total rewards, and our agent usually achieved 600 - 850.
+We were able to reach around 800-900 total rewards, and our agent usually achieved 650 - 850.
 
 We collected around 20 episodes of our driving, total of under 20 000 steps. Then we trained 30 epochs using cross-entropy loss, resulting in 88 \% validation accuracy.
 The disadvantage was that the agent did not know what to do when driving out of the road, and sometimes drove in the opposite direction,
@@ -220,6 +219,21 @@ because there was very few examples on this in the dataset.
 \end{figure}
 
 Next, we fine-tuned the BC agent with RL (DQN) for 300 episodes. We started with low episilon (0.1) to avoid destroying the learned behavior.
+The result was bad, and we did not have time to adjust the hyperparameters for this fine-tuning. The agent basically forgot everything and started from scratch.
+At least we tried.
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}[c]{0.42\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track4/returns}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[c]{0.55\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track4/focus}
+    \end{subfigure}
+\end{figure}
+
 
 \section{Conclusion}
 We learned a lot. We successfully complleted all 4 tracks, and we are happy with our results.
