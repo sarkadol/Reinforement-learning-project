@@ -248,7 +248,7 @@ def make_env(seed: int | None = None):
 def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
                           epsilon: float, n_actions: int) -> int:
     """
-    Return an action index (int) using epsilon-greedy rule.
+    Return an action index (int) using epsilon-greedy exploration.
 
     Possible actions for Car Racing:
     0: do nothing
@@ -256,17 +256,6 @@ def epsilon_greedy_action(q_net: ConvDQNNet, observed_state: torch.Tensor,
     2: steer left
     3: gas
     4: brake
-
-    Epsilon-greedy policy
-    ----------------------
-    The reason of epsilon-greedy is to balance exploration and exploitation
-
-    Choose the action (t):
-    - max Q_a with probability 1 - epsilon
-    - random action with probability epsilon
-
-    This is done by sampling u ~ U(0,1) from uniform distribution
-
     """
 
     # sample u ~ U(0,1)
@@ -296,7 +285,6 @@ def preprocess_obs(obs: np.ndarray) -> np.ndarray:
     """
     # RGB -> grayscale using luminance weights
     gray = np.dot(obs[..., :3], [0.299, 0.587, 0.114])  # (96, 96), float64
-    # gray = np.dot(obs[..., :3], [1/3,1/3,1/3])  # (96, 96), float64
 
 
     # Clip & convert back to uint8
@@ -326,20 +314,9 @@ def optimize_step(q_online: ConvDQNNet, q_target: ConvDQNNet, replay: ReplayBuff
 
     # Main network q-values - Q(s, a, \theta)
     q_values = q_online(states_t)
-    # actions are currently [a1, a2, a3, ..., an]
-    # actions.unsqueeze(1)  ->  [[a1], [a2], [a3], ..., [an]]
-    # .gather computes the value for each state-action pair from the minibatch
-    # now the form is [[q1], [q2], ..., [qn]]
-    # .squeeze(1)  ->  [q1, q2, ..., qn]
     q_values = q_values.gather(1, actions_t.unsqueeze(1)).squeeze(1)
 
     # Compute the update target
-    # target = r + \gamma * max {b \in A(state)} Q(next_state, argmax Q(s, a, \theta), \theta^)
-    # argmax Q (s, a, \theta) = a' -  best action from main network
-    # max {b \in A(state)} Q(next_state, a', \theta^) = q -  fed into the target network and q-value of best action (a') is selected
-    # = r + \gamma * q
-    # if the next state is terminal, the target is set to reward only
-    #
     # (Uses torch.no_grad() to reduce memory consumption)
     with torch.no_grad():
         # Choose best action for each next_state
@@ -391,7 +368,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     frame_stack = FrameStack(k=in_channels)
 
     global_step = 0
-    epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
+    epsilon = EPSILON     # cannot use EPSILON directly since it is modified in the loop
     episode_returns = []  # for plotting later
     training_losses = []  # for plotting later
 
