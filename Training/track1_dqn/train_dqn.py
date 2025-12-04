@@ -18,20 +18,19 @@ from datetime import datetime
 from matplotlib import pyplot as plt
 
 # Hyperparameters, constants
-# --------------------------------------------------------------------------
 POLYAK_AVG = 0.005
-BUFFER_TRESHOLD = 10_000  # Only start learning when we have enough data (steps)
+BUFFER_TRESHOLD = 10_000   # Only start learning when we have enough data (steps)
 BUFFER_CAPACITY = 100_000  # When reach capacity, overwrite old data
-MINIBATCH_SIZE = 64     # Minibatch size for each gradient step
-GAMMA = 0.99            # Gamma parameter for target update
-LR = 5e-4               # Learning rate for the ADAM optimizer
-EPSILON = 1             # Parameter for epsilon-greedy exploration
-EPS_MIN = 0.05          # Minimal value for epsilon
-EPS_DECAY = 0.99995     # Decay rate for exponential decay
+MINIBATCH_SIZE = 64        # Minibatch size for each gradient step
+GAMMA = 0.99               # Gamma parameter for target update
+LR = 5e-4                  # Learning rate for the ADAM optimizer
+EPSILON = 1                # Parameter for epsilon-greedy exploration
+EPS_MIN = 0.05             # Minimal value for epsilon
+EPS_DECAY = 0.99995        # Decay rate for exponential decay
 
 EPISODES = 2
-# --------------------------------------------------------------------------
 
+# Logging setup
 script_dir = os.path.dirname(os.path.abspath(__file__))
 log_dir = os.path.join(script_dir, "logs")
 os.makedirs(log_dir, exist_ok=True)
@@ -107,7 +106,6 @@ def plot_training(episode_returns, training_losses, eps_history=None, out_dir="p
 
     logger.info(f"Saved training traces to {returns_path} and {losses_path}")
 
-# ---------------------------------------------------------------------------
 
 class DQNNet(nn.Module):
     """
@@ -239,24 +237,13 @@ def make_env(seed: int | None = None):
 def epsilon_greedy_action(q_net: DQNNet, observed_state: torch.Tensor,
                           epsilon: float, n_actions: int) -> int:
     """
-    Return an action index (int) using epsilon-greedy rule.
+    Return an action index (int), implementing epsilon-greedy exploration.
 
     Possible actions for Lunar Lander:
     0: do nothing
-    1: fire left orientation engine
+    1: fire engine left 
     2: fire main engine
-    3: fire right orientation engine
-
-    Epsilon-greedy policy
-    ----------------------
-    The reason of epsilon-greedy is to balance exploration and exploitation
-
-    Choose the action (t):
-    - max Q_a with probability 1 - epsilon
-    - random action with probability epsilon
-
-    This is done by sampling u ~ U(0,1) from uniform distribution
-
+    3: fire engine right
     """
 
     # sample u ~ U(0,1)
@@ -278,6 +265,7 @@ def epsilon_greedy_action(q_net: DQNNet, observed_state: torch.Tensor,
             chosen_action = q_values.argmax(dim=1).item()
         return chosen_action
 
+
 def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
                   optimizer: torch.optim.Optimizer, batch_size: int,
                   gamma: float, device: torch.device):
@@ -295,20 +283,9 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
 
     # Main network q-values - Q(s, a, \theta)
     q_values = q_online(states_t)
-    # actions are currently [a1, a2, a3, ..., an]
-    # actions.unsqueeze(1)  ->  [[a1], [a2], [a3], ..., [an]]
-    # .gather computes the value for each state-action pair from the minibatch
-    # now the form is [[q1], [q2], ..., [qn]]
-    # .squeeze(1)  ->  [q1, q2, ..., qn]
     q_values = q_values.gather(1, actions_t.unsqueeze(1)).squeeze(1)
 
     # Compute the update target
-    # target = r + \gamma * max {b \in A(state)} Q(next_state, argmax Q(s, a, \theta), \theta^)
-    # argmax Q (s, a, \theta) = a' -  best action from main network
-    # max {b \in A(state)} Q(next_state, a', \theta^) = q -  fed into the target network and q-value of best action (a') is selected
-    # = r + \gamma * q
-    # if the next state is terminal, the target is set to reward only
-    #
     # (Uses torch.no_grad() to reduce memory consumption)
     with torch.no_grad():
         # Choose best action for each next_state
@@ -323,7 +300,7 @@ def optimize_step(q_online: DQNNet, q_target: DQNNet, replay: ReplayBuffer,
         # (1 - done) - if the next state is terminal the target is only the reward
         target = rewards_t + gamma * q_values_next_target * (1 - done_t)
 
-    # Computes the mean square error (MSE) : (target - q_values)^2
+    # Computes the mean square error (MSE)
     loss_fun = torch.nn.functional.mse_loss(q_values, target)
 
     # Reset
@@ -352,13 +329,13 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
-    # this stores the transitions so we can sample from them during learning
+    # This stores the transitions so we can sample from them during learning
     replay = ReplayBuffer(capacity=BUFFER_CAPACITY, observed_state_dimensions=obs_dim)
 
 
     global_step = 0
-    epsilon = EPSILON  # cannot use EPSILON directly since it is modified in the loop
-    episode_returns = [] # for plotting later
+    epsilon = EPSILON     # cannot use EPSILON directly since it is modified in the loop
+    episode_returns = []  # for plotting later
     training_losses = []  # for plotting later
 
     logger.info("Starting training...")
@@ -380,7 +357,6 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
         while not done:
             global_step += 1
-
 
             # obs is already a torch tensor, thanks to ArrayConversion
             obs_tensor = obs.to(device).float()
@@ -413,7 +389,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
                 training_losses.append(loss)
                 logger.debug(f"Episode {episode+1}, step {global_step}, loss={loss:.4f}")
 
-                # Polyak averaging
+                # Polyak averaging (soft target update)
                 target_state_dict = q_target.state_dict()
                 online_state_dict = q_online.state_dict()
                 for key in online_state_dict:
@@ -425,7 +401,7 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
         episode_returns.append(episode_return)
 
-        # Example: print last episode returns tracked by the wrapper
+        # Save last episode
         ep_info = info.get("episode")
         if ep_info is not None:
             logger.info(f"Episode {episode+1}/{num_episodes} finished, return= {ep_info['r']:.2f}")
