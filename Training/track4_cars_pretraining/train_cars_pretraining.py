@@ -40,6 +40,10 @@ SKIP_FRAMES_AT_START = 50   # skip the zoom in frames
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 log_dir = os.path.join(script_dir, "logs")
+
+BC_AGENT_DIR = os.path.join(script_dir, "behavior_cloned_agent")
+BC_AGENT_WEIGHTS = os.path.join(BC_AGENT_DIR, "weights.pth")
+
 os.makedirs(log_dir, exist_ok=True)
 ts = datetime.now().strftime("%Y%m%d-%H%M%S")
 log_file = os.path.join(log_dir, f"dqn_{ts}.log")
@@ -377,21 +381,31 @@ def train(num_episodes: int = 500, device: str = "cpu"):
     Train a DQN agent on CarRacing-v3 environment.
     """
     env = make_env()
-    n_actions = env.action_space.n  # 4 discrete actions
+    n_actions = env.action_space.n  # 5 discrete actions
 
     device = torch.device(device)
 
     in_channels = 4
     q_online = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
     q_target = ConvDQNNet(n_actions, in_channels=in_channels).to(device)
-    q_target.load_state_dict(q_online.state_dict())
 
-    bc_path =  "bc_weights.pth"
+    # ------------------------------------------------------
+    # 1) Try to load behaviour-cloned agent as initialisation
+    # ------------------------------------------------------
+    bc_path = BC_AGENT_WEIGHTS
     if os.path.exists(bc_path):
         state_dict = torch.load(bc_path, map_location=device)
-        q_online.load_state_dict(state_dict, strict=False)
-        print(f"Loaded BC weights from {bc_path}")
+        missing, unexpected = q_online.load_state_dict(state_dict, strict=False)
+        logger.info(f"Loaded BC weights from {bc_path}")
+        if missing:
+            logger.info(f"Missing keys when loading BC weights: {missing}")
+        if unexpected:
+            logger.info(f"Unexpected keys when loading BC weights: {unexpected}")
+    else:
+        logger.info(f"No BC weights found at {bc_path}, training from scratch.")
 
+    # After loading BC weights into q_online, sync target network
+    q_target.load_state_dict(q_online.state_dict())
 
     optimizer = torch.optim.Adam(q_online.parameters(), lr=LR)
 
@@ -490,16 +504,17 @@ def train(num_episodes: int = 500, device: str = "cpu"):
 
     # Save final trained weights for interface.py
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    agent_dir = os.path.join(script_dir, "agent")
+    agent_dir = os.path.join(script_dir, "agent_improved_bc")
+
     os.makedirs(agent_dir, exist_ok=True)
     weights_path = os.path.join(agent_dir, "weights.pth")
     torch.save(q_online.state_dict(), weights_path)
     logger.info("Training finished.")
-    logger.info("Model saved to agent/weights.pth")
+    logger.info(f"Model saved to {weights_path}")
 
     return episode_returns, training_losses
 
 
 if __name__ == "__main__":
-    returns, losses = train(num_episodes=EPISODES)
+    returns, losses = train(num_episodes=EPISODES, device="cpu")
     plot_training(returns, losses)
