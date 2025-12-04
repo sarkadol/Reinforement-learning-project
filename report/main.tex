@@ -47,6 +47,7 @@ Even though the learning curve was quite noisy, it was safely above the 100 base
 \end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
 \section{Track 2: Policy Gradient (REINFORCE + Baseline)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 We struggled at first, as the learning was very noisy.
@@ -85,6 +86,7 @@ We also tried PPO...
 \end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
 \section{Track 3: CarRacing-v3 (RL Only)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 We started by observing the input images (states). It was surprising that the observation is different from what we (as human players) see,
@@ -111,15 +113,16 @@ Below are the hyperparameters we used for 3 different attempts:
 
 \begin{table}[htbp]
     \centering
-    \begin{tabular}{lccc}
+        \begin{tabular}{lcccc}
         \hline
-         & Attempt 1 & Attempt 2 & Attempt 3 \\
+         & Attempt 1 & Attempt 2 & Attempt 3 & Attempt 4 \\
         \hline
-        Learning rate & 1e-4 & 1e-4 & 5e-5 \\
-        Gamma & 0.99 & 0.99 & 0.98 \\
-        Epsilon (start / min / decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 \\
-        Polyak (averaging factor) & 0.005 & 0.008 & 0.008 \\
-        Replay buffer size (learning starts at) & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) \\
+        Learning rate & 1e-4 & 1e-4 & 5e-5 & 5e-5 \\
+        Gamma & 0.99 & 0.99 & 0.98 & 0.98 \\
+        Epsilon (start / min / decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.9995 \\
+        Polyak (averaging factor) & 0.005 & 0.008 & 0.008 & 0.008 \\
+        Replay buffer size (learning starts at) & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) & 500 000 (50 000) \\
+        Input image size & 96x96 & 96x96 & 96x96 & 96x83 (cropped) \\
         \hline
     \end{tabular}
 \end{table}
@@ -156,7 +159,8 @@ The saliency map shows that the agent focuses on the score and doesn't pay atten
 \end{figure}
 
 
-Third training was more stable and reached highest rewards, even though the focus was not that sharp
+Third training was more stable and reached highest rewards, even though the focus was not that sharp.
+Also, it seems like there is some threshold that the agent cannot cross. We consider this agent our best one for CarRacing-v3.
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
@@ -175,7 +179,7 @@ For the fourth one we cropped the lower part of the image (score dashboard),
 so instead of 96x96 we had 96x83 input images.
 Our intention was to put away agent's distraction so it fully focuses on the road.
 It worked - indeed the attention (saliency map) is the best so far,
-but again the agent learned to drive on the edge of the road, and therefore the performance was weak.
+but again the agent learned to drive on the edge of the road, and the performance was weak.
 
 \begin{figure}[htbp]
     \centering
@@ -190,8 +194,33 @@ but again the agent learned to drive on the edge of the road, and therefore the 
     \end{subfigure}
 \end{figure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\newpage
 \section{Track 4: CarRacing-v3 with Behavioral Cloning}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 It was fun. We added script for collecting data from human players - us, and we played as good as we could.
 
+Firstly, we found out that it our best agent trained purely with DQN was not much worse than us.
+We were able to reach around 800-900 total rewards, and our agent usually achieved 600 - 850.
+
+We collected around 20 episodes of our driving, total of under 20 000 steps. Then we trained 30 epochs using cross-entropy loss, resulting in 88 \% validation accuracy.
+The disadvantage was that the agent did not know what to do when driving out of the road, and sometimes drove in the opposite direction,
+because there was very few examples on this in the dataset.
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}[c]{0.42\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track4/bc_training_curves}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[c]{0.55\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/track4/bc_focus}
+    \end{subfigure}
+\end{figure}
+
+Next, we fine-tuned the BC agent with RL (DQN) for 300 episodes. We started with low episilon (0.1) to avoid destroying the learned behavior.
+
+\section{Conclusion}
+We learned a lot. We successfully complleted all 4 tracks, and we are happy with our results.
 \end{document}
