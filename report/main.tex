@@ -31,8 +31,11 @@ and what have you learned.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 1: DQN (Off-Policy Learning)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-We were lucky. Just after we implemented the DQN algorithm, it worked quite well with values we had guessed for the hyperparameters.
-Even though the learning curve was quite noisy, it was safely above the 100 baseline, so we decided to move forward to next tracks.
+The DQN we implemented is a standard double DQN with all the required additions from the assignment. Most values of the hyper-parameters stayed as our initial guess which worked quite well from the beginning. The size of minibatches was at first set to 32, however, we decided to up it to 64, which produced more stable results – when set to 32, the returns sometimes dived as low as -200 even when the DQN seemed to be otherwise doing well. The other parameters we played around it were the learning rate, which we tested for values from $e^{-3}$ to $e^{-4}$ and found the middle ground, $5e^{-4}$, was the best performing value, and the parameters for the exponential $\epsilon$ decay. Here we tried to set the parameters so that the decay wasn't too quick, and after a few iterations we landed on our final configuration.
+
+Overall, implementation of this network proved not overly challenging, with the network performing very well basically from the first launch. I would like to mention, although it is not included in the final model, that we also attempted to add prioritized experience replay (PER) from the Rainbow paper. However, we found out that the final model was only a few points better than the one without PER, but a lot slower, so we decided to leave it out.
+
+In the first figure, you can see the episode returns from the training of the network over 1000 episodes. While the network averages around 250, there are still frequent dips in returns, which we assume might be some sort of edge-case our network was unable to learn. On the right figure, we plotted the heatmap of the V-values from our target network based on the position of the lunar lander. The values are fairly balanced, with the only obvious weak spot being the top right corner of the "map", and the best spot being above the landing platform.
 \begin{figure}[htbp]
     \begin{subfigure}{0.45\textwidth}
         \centering
@@ -50,12 +53,13 @@ Even though the learning curve was quite noisy, it was safely above the 100 base
 \newpage
 \section{Track 2: Policy Gradient (REINFORCE + Baseline)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-We struggled at first, as the learning was very noisy.
-After debugging the code logic, we found out that it was just a wrong choice of learning rates (which were quite random at first).
-Finally, we experimented and ended up with these learning rates %TODO
+The implementation of this model is the one we struggled with the most. From the beginning, we had quite a few bugs in our code – at first, the network refused to learn, and the training was later extremely unstable, as you can see in the top left figure. It was challenging for us to take our understanding of the REINFORCE algorithm and transform it into code, we after much trial and error, we had a semi-working model. When investigating the gradient update of networks, we noticed that some updates were very large, which we tried to mitigate by normalizing the advantages. 
 
-We also tried PPO...
+There are two interesting things that happened while training this model, which we would like to mention. First, when our training was still pretty unstable (top left figure), we noticed that sometimes, the episode returns would all suddenly lower to below 0, and then jump back up to hover in the range (0,200), seemingly (to us) for no apparent reason (we can see this on the figure around episode 8000). We searched online and found this might have been the case of a policy collapse, which also led us to try lowering our learning rate parameters, which ended up improving the learning and removed the sudden dip from further training. Another thing we noticed, is that while training our final model, the returns would stagnate for a long time (a period from around episode 4000 until episode 9500) and then suddenly improve, bringing the average return from around 150 to nearly 240. We are unsure what could have happened here.
 
+Overall, this model took a lot of time to get properly working, and we believe it is currently performing worse than our DQN from Task 1. Still, while challenging, working on the code definitely taught us a lot.
+
+Side note: We tried implementing PPO for this task, and failed quite badly. We decided that rather than continuing work on it, we would focus on the last two tasks, so the PPO remains forever unfinished.
 
 \begin{figure}[htbp]
     \centering
@@ -66,34 +70,19 @@ We also tried PPO...
     \hfill
     \begin{subfigure}{0.45\textwidth}
         \centering
-        \includegraphics[width=\linewidth]{images/track2/noisy_learning2}
+        \includegraphics[width=\linewidth]{images/track2/final_learning}
     \end{subfigure}
     %\caption{Track 2: noisy learning (pair)}
 \end{figure}
 
-\begin{figure}[htbp]
-    \centering
-    \begin{subfigure}{0.45\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{images/track2/final_learning}
-    \end{subfigure}
-    \hfill
-    \begin{subfigure}{0.45\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{images/track2/final_heatmap}
-    \end{subfigure}
-    %\caption{Track 2: final results (pair)}
-\end{figure}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\newpage
 \section{Track 3: CarRacing-v3 (RL Only)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 We started by observing the input images (states). It was surprising that the observation is different from what we (as human players) see,
 it is quite blurry and rectangular, compared to displayed game window.
 We decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving.
 Even though this omits the whole track view (frame 0), we decided to focus on actual driving without this zoom noise.
-We also thought about cropping the lower part of the image, which contains score, but finally we kept it.
+We also thought about cropping the lower part of the image, which contains the score, but in the end we decided to keep it.
 
 \begin{figure}[htbp]
     \includegraphics[width=\linewidth]{images/track3/observations}
@@ -126,8 +115,7 @@ Below are the hyperparameters we used for 3 different attempts:
         \hline
     \end{tabular}
 \end{table}
-
-First attempt was not that bad, we reached far beyond 300 points, but the learning was noisy.
+The first attempt was not that bad, we reached far beyond 300 points, but the learning was noisy.
 However, after visualizing a saliency map, it can be seen that the agent focuses quite well on the road (similar to human focus).
 \begin{figure}[htbp]
     \centering
@@ -140,6 +128,7 @@ However, after visualizing a saliency map, it can be seen that the agent focuses
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus1}
     \end{subfigure}
+    \caption{First attempt}
 \end{figure}
 
 
@@ -156,6 +145,7 @@ The saliency map shows that the agent focuses on the score and doesn't pay atten
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus2}
     \end{subfigure}
+    \caption{Second attempt}
 \end{figure}
 
 
@@ -172,12 +162,13 @@ Also, it seems like there is some threshold that the agent cannot cross. We cons
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus3}
     \end{subfigure}
+    \caption{Third attempt}
 \end{figure}
 
 
 For the fourth one we cropped the lower part of the image (score dashboard),
 so instead of 96x96 we had 96x83 input images.
-Our intention was to put away agent's distraction so it fully focuses on the road.
+Our intention was to minimize the agent's distraction so it fully focuses on the road.
 It worked - indeed the attention (saliency map) is the best so far,
 but again the agent learned to drive on the edge of the road, and the performance was weak.
 
@@ -192,19 +183,20 @@ but again the agent learned to drive on the edge of the road, and the performanc
         \centering
         \includegraphics[width=\linewidth]{images/track3/focus4}
     \end{subfigure}
+    \caption{Fourth attempt}
 \end{figure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \newpage
 \section{Track 4: CarRacing-v3 with Behavioral Cloning}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-It was fun. We added script for collecting data from human players - us, and we played as good as we could.
-Firstly, we found out that it our best agent trained purely with DQN was not much worse than us.
+This model was by far the most fun we had while training a network. We added script for collecting data from human players - us, and we played as good as we could.
+Firstly, we found out that our best agent trained purely with DQN was not much worse than us.
 We were able to reach around 800-900 total rewards, and our agent usually achieved 650 - 850.
 
 We collected around 20 episodes of our driving, total of under 20 000 steps. Then we trained 30 epochs using cross-entropy loss, resulting in 88 \% validation accuracy.
 The disadvantage was that the agent did not know what to do when driving out of the road, and sometimes drove in the opposite direction,
-because there was very few examples on this in the dataset.
+because there was very few examples of this in the dataset.
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
@@ -218,7 +210,7 @@ because there was very few examples on this in the dataset.
     \end{subfigure}
 \end{figure}
 
-Next, we fine-tuned the BC agent with RL (DQN) for 300 episodes. We started with low episilon (0.1) to avoid destroying the learned behavior.
+Next, we fine-tuned the BC agent with RL (DQN) for 300 episodes. We started with low $\epsilon = 0.1$ to avoid destroying the learned behavior.
 The result was bad, and we did not have time to adjust the hyperparameters for this fine-tuning. The agent basically forgot everything and started from scratch.
 At least we tried.
 \begin{figure}[htbp]
@@ -236,5 +228,5 @@ At least we tried.
 
 
 \section{Conclusion}
-We learned a lot. We successfully complleted all 4 tracks, and we are happy with our results.
+If we had to summarize our time training these networks, we would say that overall, we learned a lot – the implementation of the Tracks 1 and 2 demanded us to be sure in our understanding of both DQN and REINFORCE, and the practical coding taught us how to work with PyTorch, at least on a basic level. While the experience was at times pretty harrowing, it was overall positive and at times pretty fun. We have successfully completed all 4 tracks, and we are happy with our results.
 \end{document}
