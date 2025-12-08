@@ -1,6 +1,10 @@
 # Reinforcement Learning
 In seminar of PA230 - Reinforcement Learning, we trained agents for playing Lunar Lander and Car Racing games. Here are the results.
 
+See the [report](report/out/main.pdf) for more details about the approaches used.
+
+Authors: Šárka Blaško (UČO 567774), Diana Valková (UČO 536608)
+
 ## Lunar Lander
 <table>
   <tr>
