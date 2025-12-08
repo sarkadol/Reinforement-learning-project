@@ -5,8 +5,7 @@ DQN Agent
 ![1](Training/track1_dqn/odevzdany_agent1/agent_run.gif)
 Policy Gradient Agent
 ![2](Training/track2_policy_gradients/odevzdany_agent/agent_run.gif)
-mp4
-![2](Training/track2_policy_gradients/odevzdany_agent/agent_run.mp4)
+
 
 
 ## Car Racing
