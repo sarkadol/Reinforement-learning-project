@@ -209,11 +209,12 @@ but again the agent learned to drive on the edge of the road, and the performanc
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 This model was by far the most fun we had while training a network. We added script for collecting data from human players - us, and we played as good as we could.
 Firstly, we found out that our best agent trained purely with DQN was not much worse than us.
-We were able to reach around 800-900 total rewards, and our agent usually achieved 650 - 850.
+We were able to reach around 800-900 total rewards, and our agent usually achieved 650 - 850. We also searched online for best agents to clone their behaviour,
+but most of them were for continuous action space, and the others were worse than our DQN agent.
 
 We collected around 20 episodes of our driving, total of under 20 000 steps. Then we trained 30 epochs using cross-entropy loss, resulting in 88 \% validation accuracy.
-The disadvantage was that the agent did not know what to do when driving out of the road, and sometimes drove in the opposite direction,
-because there was very few examples of this in the dataset.
+The disadvantage was that the agent did not know what to do when driving out of the road, because there was very few examples of this in the dataset.
+This might have been improved by cloning mix of human expert data and our DQN agent data, but we did not have time to try this.
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
