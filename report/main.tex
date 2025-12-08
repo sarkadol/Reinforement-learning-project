@@ -14,7 +14,7 @@
 
 \iffalse
 Training Report: You also have to upload a PDF report to the file vault
-under Reports. Add the team name and UCO of all team members ˇ to
+under Reports. Add the team name and UCO of all team members to
 the report. The report should walk us through what you have submitted to
 the Training vault. It should describe the algorithms you implemented for the
 tournament and explain your design choices.
@@ -31,11 +31,24 @@ and what have you learned.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Track 1: DQN (Off-Policy Learning)}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-The DQN we implemented is a standard double DQN with all the required additions from the assignment. Most values of the hyper-parameters stayed as our initial guess which worked quite well from the beginning. The size of minibatches was at first set to 32, however, we decided to up it to 64, which produced more stable results – when set to 32, the returns sometimes dived as low as -200 even when the DQN seemed to be otherwise doing well. The other parameters we played around it were the learning rate, which we tested for values from $e^{-3}$ to $e^{-4}$ and found the middle ground, $5e^{-4}$, was the best performing value, and the parameters for the exponential $\epsilon$ decay. Here we tried to set the parameters so that the decay wasn't too quick, and after a few iterations we landed on our final configuration.
+The DQN we implemented is a standard double DQN with all the required additions from the assignment.
+Most values of the hyper-parameters stayed as our initial guess which worked quite well from the beginning.
+The size of minibatches was at first set to 32, however, we decided to up it to 64, which produced more stable results – when set to 32,
+the returns sometimes dived as low as -200 even when the DQN seemed to be otherwise doing well.
+The other parameters we played around it were the learning rate, which we tested for values from $e^{-3}$ to $e^{-4}$ and found the middle ground,
+$5e^{-4}$, was the best performing value, and the parameters for the exponential $\epsilon$ decay.
+Here we tried to set the parameters so that the decay wasn't too quick, and after a few iterations we landed on our final configuration.
 
-Overall, implementation of this network proved not overly challenging, with the network performing very well basically from the first launch. I would like to mention, although it is not included in the final model, that we also attempted to add prioritized experience replay (PER) from the Rainbow paper. However, we found out that the final model was only a few points better than the one without PER, but a lot slower, so we decided to leave it out.
+Overall, the implementation of this network proved not overly challenging,
+with the network performing very well basically from the first launch. I would like to mention,
+although it is not included in the final model, that we also attempted to add prioritized experience replay (PER) from the Rainbow paper.
+However, we found out that the final model was only a few points better than the one without PER, but a lot slower, so we decided to leave it out.
 
-In the first figure, you can see the episode returns from the training of the network over 1000 episodes. While the network averages around 250, there are still frequent dips in returns, which we assume might be some sort of edge-case our network was unable to learn. On the right figure, we plotted the heatmap of the V-values from our target network based on the position of the lunar lander. The values are fairly balanced, with the only obvious weak spot being the top right corner of the "map", and the best spot being above the landing platform.
+In the first figure, you can see the episode returns from the training of the network over 1000 episodes.
+While the network averages around 250, there are still frequent dips in returns,
+which we assume might be some sort of edge-case our network was unable to learn.
+On the right figure, we plotted the heatmap of the V-values from our target network based on the position of the lunar lander.
+The values are fairly balanced, with the only obvious weak spot being the top right corner of the "map", and the best spot being above the landing platform.
 \begin{figure}[htbp]
     \begin{subfigure}{0.45\textwidth}
         \centering
@@ -80,10 +93,11 @@ Side note: We tried implementing PPO for this task, and failed quite badly. We d
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 We started by observing the input images (states). It was surprising that the observation is different from what we (as human players) see,
 it is quite blurry and rectangular, compared to displayed game window.
-We decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving.
+We decided to drop first 50 frames of each episode, because they included the zoom before the car starts moving and we thought this will be noisy.
+Looking back we should have started without any omitting and then compare the results.
 Even though this omits the whole track view (frame 0), we decided to focus on actual driving without this zoom noise.
 We also thought about cropping the lower part of the image, which contains the score, but in the end we decided to keep it.
-
+We used FI's server aura for training.
 \begin{figure}[htbp]
     \includegraphics[width=\linewidth]{images/track3/observations}
 \end{figure}
@@ -108,15 +122,24 @@ Below are the hyperparameters we used for 3 different attempts:
         \hline
         Learning rate & 1e-4 & 1e-4 & 5e-5 & 5e-5 \\
         Gamma & 0.99 & 0.99 & 0.98 & 0.98 \\
-        Epsilon (start/min/decay) & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.99995 & 1 / 0.05 / 0.9995 & 1 / 0.05 / 0.9995 \\
+        Epsilon decay &  0.9995 &  0.99995 &  0.9995 &  0.9995 \\
         Polyak averaging & 0.005 & 0.008 & 0.008 & 0.008 \\
-        Replay buffer size & 200 000 (20 000) & 200 000 (20 000) & 500 000 (50 000) & 500 000 (50 000) \\
+        Replay buffer size & 200 000  & 200 000  & 500 000 & 500 000  \\
         Input image size & 96x96 & 96x96 & 96x96 & 96x83 (cropped) \\
         \hline
     \end{tabular}
 \end{table}
-The first attempt was not that bad, we reached far beyond 300 points, but the learning was noisy.
+Attempt 1 was not that bad, we reached far beyond 300 points, but the learning was noisy.
 However, after visualizing a saliency map, it can be seen that the agent focuses quite well on the road (similar to human focus).
+Attempt 2 was also very noisy, and even though it reached high rewards quickly, it was not stable.
+The saliency map shows that the agent focuses on the score and doesn't pay attention to the road.
+Attempt 3 was more stable and reached highest rewards, even though the focus was not that sharp.
+Also, it seems like there is some threshold that the agent cannot cross. \textbf{Third agent is our best one for CarRacing-v3}.
+For attempt 4 we cropped the lower part of the image (score dashboard),
+so instead of 96x96 we had 96x83 input images.
+Our intention was to minimize the agent's distraction so it fully focuses on the road.
+It worked - indeed the attention (saliency map) is the best so far,
+but again the agent learned to drive on the edge of the road, and the performance was weak.
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
@@ -132,8 +155,7 @@ However, after visualizing a saliency map, it can be seen that the agent focuses
 \end{figure}
 
 
-Second attempt was also very noisy, and even though it reached high rewards quickly, it was not stable.
-The saliency map shows that the agent focuses on the score and doesn't pay attention to the road.
+
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
@@ -149,8 +171,7 @@ The saliency map shows that the agent focuses on the score and doesn't pay atten
 \end{figure}
 
 
-Third training was more stable and reached highest rewards, even though the focus was not that sharp.
-Also, it seems like there is some threshold that the agent cannot cross. We consider this agent our best one for CarRacing-v3.
+
 \begin{figure}[htbp]
     \centering
     \begin{subfigure}[c]{0.42\textwidth}
@@ -166,11 +187,7 @@ Also, it seems like there is some threshold that the agent cannot cross. We cons
 \end{figure}
 
 
-For the fourth one we cropped the lower part of the image (score dashboard),
-so instead of 96x96 we had 96x83 input images.
-Our intention was to minimize the agent's distraction so it fully focuses on the road.
-It worked - indeed the attention (saliency map) is the best so far,
-but again the agent learned to drive on the edge of the road, and the performance was weak.
+
 
 \begin{figure}[htbp]
     \centering
@@ -228,5 +245,8 @@ At least we tried.
 
 
 \section{Conclusion}
-If we had to summarize our time training these networks, we would say that overall, we learned a lot – the implementation of the Tracks 1 and 2 demanded us to be sure in our understanding of both DQN and REINFORCE, and the practical coding taught us how to work with PyTorch, at least on a basic level. While the experience was at times pretty harrowing, it was overall positive and at times pretty fun. We have successfully completed all 4 tracks, and we are happy with our results.
+If we had to summarize our time training these networks, we would say that overall,
+we learned a lot – the implementation of the Tracks 1 and 2 demanded us to be sure in our understanding of both DQN and REINFORCE,
+and the practical coding taught us how to work with PyTorch, at least on a basic level. While the experience was at times pretty harrowing,
+it was overall positive and at times pretty fun. We have successfully completed all 4 tracks, and we are happy with our results.
 \end{document}
