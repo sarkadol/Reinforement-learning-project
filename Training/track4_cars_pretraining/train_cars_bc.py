@@ -8,30 +8,6 @@ from torch.utils.data import Dataset, DataLoader, ConcatDataset, WeightedRandomS
 import argparse
 import matplotlib.pyplot as plt
 
-
-class FrameStack:
-    def __init__(self, k: int):
-        self.k = k
-        self.frames = None
-
-    def reset(self, frame: np.ndarray) -> np.ndarray:
-        """
-        frame: (1, H, W) grayscale
-        returns stacked state: (k, H, W)
-        """
-        self.frames = [frame for _ in range(self.k)]
-        return np.concatenate(self.frames, axis=0)
-
-    def step(self, frame: np.ndarray) -> np.ndarray:
-        """
-        frame: (1, H, W)
-        returns new stacked state: (k, H, W)
-        """
-        self.frames.pop(0)
-        self.frames.append(frame)
-        return np.concatenate(self.frames, axis=0)
-
-
 class ConvDQNNet(nn.Module):
     def __init__(self, n_actions: int, in_channels: int = 4):
         super().__init__()
